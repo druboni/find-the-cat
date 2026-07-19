@@ -10,6 +10,8 @@ import os
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, out_dir = argv[0], argv[1]
+WALK_FRAMES = int(argv[2]) if len(argv) > 2 else 12
+RUN_FRAMES = int(argv[3]) if len(argv) > 3 else 12
 os.makedirs(out_dir, exist_ok=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -74,19 +76,27 @@ def set_action(substr):
     return act
 
 
+def bake_cycle(substr, prefix, n):
+    """Sample n evenly spaced frames across one loop of an action.
+
+    The final frame of a looping cycle duplicates the first, so we sample the
+    half-open range [start, end) - otherwise the flipbook stutters on the seam.
+    """
+    act = set_action(substr)
+    if not act:
+        return
+    start, end = act.frame_range
+    span = end - start
+    for i in range(n):
+        bake_frame(int(round(start + span * i / n)), f'{prefix}_{i}')
+
+
 # idle: single representative pose
 act = set_action('idle')
 if act:
     bake_frame(int(act.frame_range[0]), 'idle')
 
-# walk: evenly sampled frames across the cycle
-act = set_action('walk')
-if act:
-    start, end = act.frame_range
-    n = 8
-    span = end - start
-    for i in range(n):
-        f = start + (span * i / n)
-        bake_frame(int(round(f)), f'walk_{i}')
+bake_cycle('walk', 'walk', WALK_FRAMES)
+bake_cycle('run', 'run', RUN_FRAMES)
 
 print('DONE')

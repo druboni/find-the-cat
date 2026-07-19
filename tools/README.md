@@ -21,16 +21,28 @@ pipeline mangles these rigs — the mesh renders as exploded triangles under bot
 
 This works around it by evaluating the deformed mesh at N frames of an action
 and exporting each frame as a plain static mesh, which the game flipbooks at
-runtime. It writes `idle.glb` plus `walk_0.glb` … `walk_7.glb`.
+runtime. It writes `idle.glb`, `walk_0..N.glb` and `run_0..N.glb`.
 
 ```bash
+# defaults to 12 walk frames and 12 run frames
 blender --background --python tools/bake_poses.py -- <character.glb> <out_dir>
+
+# or specify frame counts explicitly
+blender --background --python tools/bake_poses.py -- <character.glb> <out_dir> 12 12
 ```
+
+Frames are sampled across the half-open range `[start, end)` — the last frame of
+a looping cycle duplicates the first, so including both would stutter on the seam.
 
 To swap in a different character, download another CC0 rig (e.g. from
 [Quaternius](https://quaternius.com/)) and re-run this against
 `assets/characters/player/`. The game reads whatever poses are in that folder;
-adjust `WALK_FRAME_COUNT` in `main.py` if you bake a different frame count.
+adjust `WALK_FRAME_COUNT` / `RUN_FRAME_COUNT` in `main.py` if you bake a
+different frame count.
+
+If the new character has a different stride length, tune `WALK_CYCLE_DIST` and
+`RUN_CYCLE_DIST` in `main.py` — those control how far one full cycle carries the
+character, which is what keeps the feet from sliding.
 
 Note the script skips any mesh named `Icosphere` — those packs bundle a flat
 blob-shadow mesh alongside the body that you almost certainly don't want baked in.

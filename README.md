@@ -20,8 +20,9 @@ Built in Python with the [Ursina](https://www.ursinaengine.org/) engine.
 - **Guaranteed-connected layout.** Doorways are generated from a random spanning
   tree, so every room is always reachable, with extra doors added for loops so it
   doesn't feel like a maze.
-- **An animated character.** Walk cycle plus idle, with a camera that pulls in
-  when a wall would otherwise block your view.
+- **An animated character.** Separate walk and run cycles plus idle, driven by
+  distance travelled rather than a timer so the feet stay planted at any speed.
+  The camera pulls in when a wall would otherwise block your view.
 
 ## Running it
 
@@ -44,6 +45,7 @@ On macOS or Linux use `python3.11 -m venv venv` and `venv/bin/python`.
 | Key | Action |
 | --- | --- |
 | <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> | Move |
+| <kbd>Shift</kbd> | Sprint |
 | Mouse | Look / orbit camera |
 | <kbd>E</kbd> | Search nearby furniture |
 | <kbd>R</kbd> | Generate a new house |
@@ -75,10 +77,15 @@ kitchen fills with cupboards and a fridge rather than beds.
 **Character animation** — this one needed a workaround. The character models
 ship rigged and animated, but Panda3D's skinning pipeline mangles these
 particular rigs, rendering the mesh as exploded triangles under both
-`panda3d-gltf` and `gltf2bam`. Rather than fight it, the walk cycle is
-**pre-baked in Blender into eight static posed meshes** plus an idle pose, which
-the game flipbooks at runtime. No skinning involved, and the animation still
-plays.
+`panda3d-gltf` and `gltf2bam`. Rather than fight it, the walk and run cycles are
+**pre-baked in Blender into 12 static posed meshes each** plus an idle pose,
+which the game flipbooks at runtime. No skinning involved, and the animation
+still plays.
+
+The flipbook is advanced by **distance travelled, not by a timer**. Driving it
+off a fixed frame rate makes the feet slide whenever the animation cadence and
+the movement speed disagree; tying the cycle to ground covered keeps them
+planted at any speed, and makes the walk/run switch seamless.
 
 **Assets** — the furniture pack ships as FBX, which Panda3D cannot load, so all
 126 models were batch-converted to glTF with headless Blender.

@@ -14,15 +14,25 @@ WALL_T = 0.3
 DOOR_W = 2.4
 GRID_W = 3
 GRID_H = 3
-PLAYER_SPEED = 6
+PLAYER_SPEED = 2.8         # brisk walking pace
+PLAYER_SPRINT_SPEED = 6.0  # hold shift
 SEARCH_RANGE = 2.6
 
 PLAYER_HEIGHT = 1.7
-# Panda3D mangles this pack's skinned rigs, so the walk cycle ships as
+# Panda3D mangles this pack's skinned rigs, so the gait cycles ship as
 # pre-baked static poses that we flipbook instead.
 PLAYER_POSE_DIR = 'assets/characters/player'
-WALK_FRAME_COUNT = 8
-WALK_FPS = 11
+WALK_FRAME_COUNT = 12
+RUN_FRAME_COUNT = 12
+
+# Cycles are advanced by distance travelled, not by a timer, so the feet stay
+# planted at any speed. Each value is how far one full cycle carries you -
+# tuned by eye until the feet stop sliding.
+WALK_CYCLE_DIST = 1.8
+RUN_CYCLE_DIST = 2.9
+# below this speed use the walk cycle, above it use the run cycle
+RUN_THRESHOLD = 4.0
+
 CAT_MODEL = 'assets/characters/cat.glb'
 CAT_SCALE = 0.5
 
@@ -358,7 +368,10 @@ PLAYER_Y = 0.9   # half of collider height, so feet rest on the floor
 
 # invisible box drives collision; a swapped stack of baked poses is the visual
 player = Entity(position=(ROOM / 2, PLAYER_Y, ROOM / 2))
-player.collider = BoxCollider(player, center=Vec3(0, 0, 0), size=Vec3(0.6, 1.8, 0.6))
+# Lifted and shortened so the box never touches the floor slab: a collider
+# whose base sits exactly on y=0 reports a hit every frame and blocks all
+# movement, since the floor's top face is also at y=0.
+player.collider = BoxCollider(player, center=Vec3(0, 0.12, 0), size=Vec3(0.6, 1.5, 0.6))
 
 
 def make_pose(path, scale=None):
@@ -379,9 +392,11 @@ def make_pose(path, scale=None):
 idle_pose, PLAYER_SCALE = make_pose(f'{PLAYER_POSE_DIR}/idle.glb')
 walk_poses = [make_pose(f'{PLAYER_POSE_DIR}/walk_{i}.glb', PLAYER_SCALE)[0]
               for i in range(WALK_FRAME_COUNT)]
+run_poses = [make_pose(f'{PLAYER_POSE_DIR}/run_{i}.glb', PLAYER_SCALE)[0]
+             for i in range(RUN_FRAME_COUNT)]
 idle_pose.enabled = True
 visible_pose = idle_pose
-walk_timer = 0.0
+gait_phase = 0.0   # 0..1 position within the current cycle
 
 CAM_HEIGHT = 2.0
 CAM_DIST = 4.5
@@ -404,7 +419,7 @@ def update_camera():
     camera.position = (0, CAM_HEIGHT, -dist)
 
 instructions = Text(
-    text='WASD move | Mouse look | E search furniture | R new house | Esc release mouse',
+    text='WASD move | Shift sprint | Mouse look | E search | R new house | Esc release mouse',
     position=(-0.62, 0.47), scale=0.8, background=True)
 message = Text(text='', position=(-0.1, 0.0), scale=1.6, origin=(0, 0), color=color.yellow)
 hint_text = Text(text='', position=(-0.62, -0.45), scale=1.1)
@@ -474,25 +489,34 @@ def update():
     if not game_over:
         camera_pivot.rotation_y += mouse.velocity[0] * 40
         move_dir = Vec3(held_keys['d'] - held_keys['a'], 0, held_keys['w'] - held_keys['s'])
-        moving = False
+        travelled = 0.0
         if move_dir.length() > 0:
             move_dir = move_dir.normalized()
             move = camera_pivot.right * move_dir.x + camera_pivot.forward * move_dir.z
+            sprinting = held_keys['shift'] or held_keys['left shift']
+            speed = PLAYER_SPRINT_SPEED if sprinting else PLAYER_SPEED
             original = player.position
-            player.position += move * time.dt * PLAYER_SPEED
+            player.position += move * time.dt * speed
             player.look_at(player.position + move)
             hit = player.intersects()
             if hit.hit:
-                player.position = original
+                player.position = original    # blocked, so no ground covered
             else:
-                moving = True
+                travelled = (player.position - original).length()
 
-        global walk_timer
-        if moving:
-            walk_timer += time.dt * WALK_FPS
-            show_pose(walk_poses[int(walk_timer) % WALK_FRAME_COUNT])
+        global gait_phase
+        if travelled > 0:
+            # advance the cycle by ground covered, not by wall-clock time, so
+            # the feet stay planted whatever the speed
+            actual_speed = travelled / max(time.dt, 1e-6)
+            if actual_speed >= RUN_THRESHOLD:
+                poses, cycle_dist = run_poses, RUN_CYCLE_DIST
+            else:
+                poses, cycle_dist = walk_poses, WALK_CYCLE_DIST
+            gait_phase = (gait_phase + travelled / cycle_dist) % 1.0
+            show_pose(poses[int(gait_phase * len(poses)) % len(poses)])
         else:
-            walk_timer = 0.0
+            gait_phase = 0.0
             show_pose(idle_pose)
 
         camera_pivot.position = player.position

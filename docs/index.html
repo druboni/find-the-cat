@@ -161,6 +161,7 @@ venv\Scripts\python.exe main.py</code></pre>
     <h2 style="margin-top:36px">Controls</h2>
     <table>
       <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Move</td></tr>
+      <tr><td><kbd>Shift</kbd></td><td>Sprint</td></tr>
       <tr><td>Mouse</td><td>Look / orbit camera</td></tr>
       <tr><td><kbd>E</kbd></td><td>Search nearby furniture</td></tr>
       <tr><td><kbd>R</kbd></td><td>Generate a new house</td></tr>
@@ -178,12 +179,18 @@ venv\Scripts\python.exe main.py</code></pre>
       triangles under both <code>panda3d-gltf</code> and <code>gltf2bam</code>.
     </p>
     <div class="note">
-      <strong>The fix:</strong> rather than fight the skinning path, the walk cycle is
-      pre-baked in Blender into eight static posed meshes plus an idle pose, which
-      the game flipbooks at runtime. No skinning involved, and the character still
-      walks. The furniture pack had its own hurdle — it ships as FBX, which Panda3D
-      can't load at all, so all 126 models were batch-converted to glTF with
-      headless Blender.
+      <strong>The fix:</strong> rather than fight the skinning path, the walk and run
+      cycles are pre-baked in Blender into 12 static posed meshes each, plus an idle
+      pose, which the game flipbooks at runtime. No skinning involved, and the
+      character still animates.
+      <br><br>
+      The flipbook advances by <strong>distance travelled rather than on a timer</strong>.
+      A fixed frame rate makes the feet slide the moment animation cadence and movement
+      speed disagree; tying the cycle to ground covered keeps them planted at any speed
+      and makes the walk/sprint switch seamless.
+      <br><br>
+      The furniture pack had its own hurdle — it ships as FBX, which Panda3D can't
+      load at all, so all 126 models were batch-converted to glTF with headless Blender.
     </div>
   </div>
 </section>
