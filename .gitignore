@@ -1,0 +1,14 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# screenshot / debug output
+shot_*.png
+dbg_*.png
+*.log
+
+# blender + panda3d intermediates
+assets_raw/
+*.bam
+*.blend1

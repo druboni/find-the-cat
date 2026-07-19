@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find the Cat — a procedurally generated hide-and-seek game</title>
+<meta name="description" content="A third-person 3D game in Python where a house is procedurally generated each round and your cat hides in the furniture.">
+<style>
+  :root{
+    --bg:#14110f; --panel:#1e1a17; --line:#332c26;
+    --ink:#f2ece4; --muted:#a89c8e; --accent:#e8a33d; --accent-2:#7fb069;
+    --radius:14px;
+  }
+  @media (prefers-color-scheme: light){
+    :root{ --bg:#f7f3ec; --panel:#fffdf9; --line:#e2d8c8; --ink:#221d18; --muted:#6d6255; }
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:16px/1.65 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1000px;margin:0 auto;padding:0 20px}
+  header{padding:72px 0 44px;text-align:center;border-bottom:1px solid var(--line)}
+  h1{margin:0 0 12px;font-size:clamp(2.1rem,6vw,3.4rem);letter-spacing:-.02em;line-height:1.08}
+  h1 .paw{color:var(--accent)}
+  .tag{margin:0 auto 26px;max-width:56ch;color:var(--muted);font-size:1.1rem}
+  .btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+  .btn{
+    display:inline-block;padding:11px 20px;border-radius:999px;text-decoration:none;
+    font-weight:600;font-size:.95rem;border:1px solid var(--line);
+    color:var(--ink);background:var(--panel);transition:transform .15s ease,border-color .15s ease;
+  }
+  .btn:hover{transform:translateY(-2px);border-color:var(--accent)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#241a09}
+  section{padding:56px 0;border-bottom:1px solid var(--line)}
+  h2{font-size:1.5rem;margin:0 0 10px;letter-spacing:-.01em}
+  .lede{color:var(--muted);margin:0 0 26px;max-width:62ch}
+  figure{margin:0 0 14px}
+  figure img{
+    width:100%;height:auto;display:block;border-radius:var(--radius);
+    border:1px solid var(--line);
+  }
+  figcaption{color:var(--muted);font-size:.9rem;padding-top:9px}
+  .grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+  .card h3{margin:0 0 7px;font-size:1.02rem}
+  .card p{margin:0;color:var(--muted);font-size:.94rem}
+  pre{
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:16px 18px;overflow-x:auto;font-size:.88rem;line-height:1.6;
+  }
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  kbd{
+    background:var(--panel);border:1px solid var(--line);border-bottom-width:2px;
+    border-radius:6px;padding:1px 7px;font-size:.83em;font-family:inherit;
+  }
+  table{border-collapse:collapse;width:100%;max-width:460px}
+  td{padding:9px 0;border-bottom:1px solid var(--line);vertical-align:top}
+  td:first-child{width:170px}
+  .note{
+    background:var(--panel);border:1px solid var(--line);
+    border-left:3px solid var(--accent-2);border-radius:10px;padding:16px 18px;
+    color:var(--muted);font-size:.94rem;
+  }
+  .note strong{color:var(--ink)}
+  footer{padding:40px 0 60px;color:var(--muted);font-size:.88rem;text-align:center}
+  a{color:var(--accent)}
+  footer a{color:inherit}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>Find the Cat <span class="paw">🐈‍⬛</span></h1>
+    <p class="tag">
+      A third-person 3D game in Python. Every round generates a brand new house —
+      and your cat is hiding in one of the furniture pieces.
+    </p>
+    <div class="btns">
+      <a class="btn primary" href="https://github.com/druboni/find-the-cat">View on GitHub</a>
+      <a class="btn" href="#run">How to run it</a>
+    </div>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <figure>
+      <img src="images/gameplay.jpg" alt="Third-person view of a character standing in a tiled bathroom, with a doorway leading to another room">
+      <figcaption>Third-person exploration. The camera pulls in automatically when a wall would block your view.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>What it does</h2>
+    <p class="lede">Nine rooms, a fresh layout every time, and one very well-hidden cat.</p>
+    <div class="grid">
+      <div class="card">
+        <h3>A new house each round</h3>
+        <p>Layout, doorways, room types and furniture placement are all regenerated. Press <kbd>R</kbd> for another.</p>
+      </div>
+      <div class="card">
+        <h3>Rooms that make sense</h3>
+        <p>Each room is typed — kitchen, bathroom, bedroom, living room, study — and gets matching furniture and flooring.</p>
+      </div>
+      <div class="card">
+        <h3>Warmer / colder</h3>
+        <p>A proximity hint keeps a nine-room search from turning into brute force.</p>
+      </div>
+      <div class="card">
+        <h3>Always connected</h3>
+        <p>Doorways come from a random spanning tree, so every room is reachable — plus extra doors so it isn't a maze.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Every room is furnished to type</h2>
+    <p class="lede">Tile flooring for the kitchen and bathroom, wood planks everywhere else.</p>
+    <figure>
+      <img src="images/layout.jpg" alt="Overhead view of the full 3x3 house showing nine furnished rooms with connecting doorways">
+      <figcaption>The full house from above — one kitchen and one bathroom are guaranteed in every layout.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Found them</h2>
+    <p class="lede">The cat hides inside a piece of furniture and pops out when you search the right one.</p>
+    <figure>
+      <img src="images/found.jpg" alt="A black and white cat standing on a wooden floor with the text: You found your cat!">
+      <figcaption>Search with <kbd>E</kbd>. Searched furniture greys out so you can track where you've looked.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="run">
+  <div class="wrap">
+    <h2>Running it</h2>
+    <p class="lede">
+      Needs Python 3.11 — Panda3D, which Ursina builds on, doesn't publish wheels
+      for 3.14 yet.
+    </p>
+<pre><code>git clone https://github.com/druboni/find-the-cat.git
+cd find-the-cat
+
+py -3.11 -m venv venv
+venv\Scripts\python.exe -m pip install -r requirements.txt
+venv\Scripts\python.exe main.py</code></pre>
+    <p class="lede" style="margin-top:18px">
+      On macOS or Linux, use <code>python3.11 -m venv venv</code> and <code>venv/bin/python</code>.
+    </p>
+
+    <h2 style="margin-top:36px">Controls</h2>
+    <table>
+      <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Move</td></tr>
+      <tr><td>Mouse</td><td>Look / orbit camera</td></tr>
+      <tr><td><kbd>E</kbd></td><td>Search nearby furniture</td></tr>
+      <tr><td><kbd>R</kbd></td><td>Generate a new house</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Release the mouse cursor</td></tr>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>The animation workaround</h2>
+    <p class="lede">
+      The character models ship rigged and animated, but Panda3D's skinning
+      pipeline mangles these particular rigs — the mesh renders as exploded
+      triangles under both <code>panda3d-gltf</code> and <code>gltf2bam</code>.
+    </p>
+    <div class="note">
+      <strong>The fix:</strong> rather than fight the skinning path, the walk cycle is
+      pre-baked in Blender into eight static posed meshes plus an idle pose, which
+      the game flipbooks at runtime. No skinning involved, and the character still
+      walks. The furniture pack had its own hurdle — it ships as FBX, which Panda3D
+      can't load at all, so all 126 models were batch-converted to glTF with
+      headless Blender.
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p>
+      Code is MIT licensed. Art assets are third-party, licensed CC0 or CC BY —
+      see <a href="https://github.com/druboni/find-the-cat/blob/main/CREDITS.md">CREDITS.md</a>.<br>
+      Cat model by <strong>madtrollstudio</strong> (CC BY 3.0). Characters by
+      <a href="https://quaternius.com/">Quaternius</a> (CC0). Textures from
+      <a href="https://polyhaven.com/">Poly Haven</a> (CC0).
+    </p>
+  </div>
+</footer>
+
+</body>
+</html>
