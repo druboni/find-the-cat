@@ -751,6 +751,8 @@ menu_dim = Entity(parent=menu_root, model='quad',
                   color=color.rgba(0, 0, 0, 0.45), z=0.6)
 menu_title = Text(text='Find the Cat', parent=menu_root, origin=(0, 0),
                   position=(0, 0.28), scale=3.2, color=color.rgb32(232, 163, 61))
+menu_byline = Text(text='created by Brian Smith', parent=menu_root, origin=(0, 0),
+                   position=(0, 0.225), scale=0.85, color=color.rgba(1, 1, 1, 0.65))
 menu_credit = Text(text='Cat model by madtrollstudio (CC BY 3.0)', parent=menu_root,
                    origin=(0, 0), position=(0, -0.44), scale=0.6,
                    color=color.rgba(1, 1, 1, 0.5))
