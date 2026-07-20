@@ -640,17 +640,25 @@ mouse.locked = True
 
 
 def update_camera():
-    """Orbit the player at yaw+pitch, pulling in when a wall (or ceiling) blocks."""
+    """Orbit the player at yaw+pitch, pulling in when a wall (or ceiling) blocks.
+
+    Orientation is set directly from yaw+pitch instead of look_at: Ursina's
+    look_at measures "up" against the camera's own current up vector, so any
+    tiny banking from a fast diagonal mouse move feeds into the next frame and
+    compounds until the camera rolls right over. Explicit angles pin roll at 0.
+    """
     target = player.world_position + Vec3(0, CAM_TARGET_Y, 0)
-    back = camera_pivot.back                 # horizontal, behind the player
+    yaw = math.radians(camera_pivot.rotation_y)
     pitch = math.radians(cam_pitch)
-    horiz = math.cos(pitch)
-    direction = Vec3(back.x * horiz, math.sin(pitch), back.z * horiz).normalized()
+    # unit vector from the player out to where the camera should sit
+    direction = Vec3(-math.sin(yaw) * math.cos(pitch),
+                     math.sin(pitch),
+                     -math.cos(yaw) * math.cos(pitch))
     hit = raycast(target, direction, distance=CAM_DIST,
                   ignore=(player,), traverse_target=scene)
     dist = max(hit.distance - 0.3, CAM_MIN_DIST) if hit.hit else CAM_DIST
     camera.world_position = target + direction * dist
-    camera.look_at(target)
+    camera.rotation = (cam_pitch, camera_pivot.rotation_y, 0)
 
 instructions = Text(
     text='WASD move | Shift sprint | Mouse look | E search | R new house | Esc release mouse',
@@ -767,9 +775,13 @@ def show_pose(pose):
 def update():
     if not game_over:
         global cam_pitch
-        camera_pivot.rotation_y += mouse.velocity[0] * 40
+        # cap per-frame look deltas: refocusing the window or re-locking the
+        # cursor can report one giant velocity spike that slews the view wildly
+        mvx = clamp(mouse.velocity[0], -0.2, 0.2)
+        mvy = clamp(mouse.velocity[1], -0.2, 0.2)
+        camera_pivot.rotation_y += mvx * 40
         # mouse up = look up: raising the mouse lowers the camera's elevation
-        cam_pitch = clamp(cam_pitch - mouse.velocity[1] * 40,
+        cam_pitch = clamp(cam_pitch - mvy * 40,
                           CAM_PITCH_MIN, CAM_PITCH_MAX)
         move_dir = Vec3(held_keys['d'] - held_keys['a'], 0, held_keys['w'] - held_keys['s'])
         travelled = 0.0
