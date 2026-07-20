@@ -13,8 +13,14 @@ Built in Python with the [Ursina](https://www.ursinaengine.org/) engine.
 - **A new house every round.** Room layout, doorways, room types and furniture
   placement are all generated fresh. Press <kbd>R</kbd> for a new one.
 - **Rooms that read like a real home.** Each room is assigned a type — kitchen,
-  bathroom, bedroom, living room, study — and gets furniture and flooring to
-  match. Exactly one kitchen and one bathroom per house.
+  bathroom, bedroom, living room, study — and furnishes itself from its own
+  catalogue. A bedroom always gets a bed, a bathroom always gets a toilet, sink
+  and a bath or shower. Exactly one kitchen and one bathroom per house, and the
+  room you're standing in is named on screen.
+- **Furniture that sits where furniture goes.** Pieces are placed flat against
+  walls facing into the room rather than scattered across the floor, doorways
+  are kept clear, and small props like kettles and lamps are set on top of the
+  counters and tables rather than on the ground.
 - **Warmer / colder hints.** A proximity readout tells you roughly how close you
   are, so a nine-room house doesn't turn into pure brute force.
 - **Guaranteed-connected layout.** Doorways are generated from a random spanning
@@ -70,9 +76,21 @@ reachable. Extra doorways are then added at ~35% probability to create loops,
 because a pure spanning tree plays like a maze.
 
 **Room types** — one kitchen and one bathroom are always placed, and the
-remaining rooms are drawn from bedroom / living room / study. Each type carries
-its own list of searchable "hiding" furniture and non-searchable decor, so a
-kitchen fills with cupboards and a fridge rather than beds.
+remaining rooms are drawn from bedroom / living room / study. Each type has a
+catalogue split into *required* groups (guaranteed — a bathroom always gets a
+toilet), *optional* large pieces, and small props.
+
+**Furniture placement** — pieces are laid against walls rather than dropped at
+random points. Each wall keeps a list of free intervals, doorways are carved out
+of it with clearance either side, and every piece reserves the span it occupies
+so nothing overlaps. Models in this pack face −Z, so each wall has a fixed
+rotation that turns a piece's front into the room. Small props are then set on
+top of any counter or table that got placed, using its measured height.
+
+**Spawning** — the player is placed by testing candidate points against the
+radius of every prop actually placed, so you never start inside the furniture.
+Verified over 50 generated houses: worst-case clearance 1.05 units against a
+player radius of 0.45.
 
 **Character animation** — this one needed a workaround. The character models
 ship rigged and animated, but Panda3D's skinning pipeline mangles these

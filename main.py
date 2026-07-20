@@ -52,6 +52,8 @@ sun.look_at(Vec3(1, -1, 1))
 
 house_entities = []
 furniture = []
+room_props = []            # (x, z, radius) of every placed prop, for spawn checks
+current_room_types = {}    # (col, row) -> room type name
 cat = None
 game_over = False
 
@@ -160,59 +162,81 @@ def build_horizontal_wall(c, r, has_door):
 FURNITURE_SCALE = 0.2
 FURNITURE_MODEL_DIR = 'assets/furniture'
 
-# each room type gets its own furniture so the house reads like a real home.
-# 'hiding' pieces are searchable; 'decor' is set dressing.
+# Each room type furnishes itself from its own catalogue so the house reads like
+# a real home rather than a random prop dump.
+#   required - one model is picked from each group and is guaranteed to appear
+#   optional - large pieces added if there is wall space left
+#   surface  - small props that get placed ON TOP of a counter/table if one exists
+#   floor    - small props that stand against a wall on the floor
+# Everything in required/optional is searchable; the small props are set dressing.
 ROOM_TYPES = {
     'bedroom': {
-        'wet': False,
-        'hiding': ['Beds/Bed Double', 'Beds/Bed Single', 'Beds/Bunk Bed',
-                   'Beds/Triple Bunk Bed', 'Drawers/Drawer A', 'Drawers/Drawer B',
-                   'Shelves/Shelf A', 'Shelves/Shelf B', 'Tables/Desk'],
-        'decor': ['Lights/Lamp A', 'Lights/Lamp B', 'Lights/Lamp C',
-                  'Miscellaneous/Books A', 'Miscellaneous/Books B',
-                  'Miscellaneous/Alarm Clock', 'Chairs/Chair A', 'Miscellaneous/Plant A'],
+        'wet': False, 'label': 'Bedroom',
+        'required': [['Beds/Bed Double', 'Beds/Bed Single', 'Beds/Bunk Bed',
+                      'Beds/Triple Bunk Bed']],
+        'optional': ['Drawers/Drawer A', 'Drawers/Drawer B', 'Shelves/Shelf A',
+                     'Shelves/Shelf B', 'Shelves/Shelf C', 'Shelves/Shelf D',
+                     'Tables/Desk', 'Tables/Table A'],
+        'surface': ['Lights/Lamp A', 'Lights/Lamp B', 'Miscellaneous/Alarm Clock',
+                    'Miscellaneous/Books A', 'Miscellaneous/Books B'],
+        'floor': ['Miscellaneous/Plant A', 'Chairs/Chair A', 'Lights/Lamp C',
+                  'Miscellaneous/Bin'],
     },
     'living': {
-        'wet': False,
-        'hiding': ['Sofas/Sofa A', 'Sofas/Sofa B', 'Sofas/Sofa C', 'Sofas/Sofa D',
-                   'Shelves/Shelf C', 'Shelves/Shelf D', 'Shelves/Shelf E',
-                   'Tables/Table A', 'Tables/Table B', 'Tables/Rounded Table A',
-                   'Drawers/Drawer B'],
-        'decor': ['Electronics/TV A', 'Electronics/TV B', 'Miscellaneous/Plant A',
-                  'Miscellaneous/Plant B', 'Miscellaneous/Vase', 'Miscellaneous/Globe',
-                  'Miscellaneous/Clock', 'Chairs/Chair B', 'Chairs/Chair C',
-                  'Lights/Lamp A', 'Miscellaneous/Speaker'],
+        'wet': False, 'label': 'Living room',
+        'required': [['Sofas/Sofa A', 'Sofas/Sofa B', 'Sofas/Sofa C', 'Sofas/Sofa D']],
+        'optional': ['Shelves/Shelf C', 'Shelves/Shelf D', 'Shelves/Shelf E',
+                     'Tables/Table A', 'Tables/Table B', 'Tables/Rounded Table A',
+                     'Drawers/Drawer B'],
+        'surface': ['Electronics/TV A', 'Electronics/TV B', 'Miscellaneous/Vase',
+                    'Miscellaneous/Globe', 'Miscellaneous/Bowl',
+                    'Miscellaneous/Speaker'],
+        'floor': ['Miscellaneous/Plant A', 'Miscellaneous/Plant B',
+                  'Chairs/Chair B', 'Chairs/Chair C', 'Lights/Lamp A'],
     },
     'kitchen': {
-        'wet': True,
-        'hiding': ['Kitchen/Cupboard A', 'Kitchen/Cupboard B', 'Kitchen/Cupboard C',
-                   'Kitchen/Cupboard D', 'Kitchen/Cupboard E', 'Kitchen/Cupboard F',
-                   'Kitchen/Cupboard Sink', 'Kitchen/Fridge A', 'Kitchen/Fridge B',
-                   'Kitchen/Oven', 'Kitchen/Dishwasher', 'Kitchen/Washing Machine',
-                   'Tables/Table C', 'Tables/Table D'],
-        'decor': ['Kitchen/Microwave', 'Kitchen/Toaster', 'Kitchen/Kettle',
-                  'Kitchen/Blender', 'Kitchen/Knife Block', 'Kitchen/Kitchen Roll',
-                  'Chairs/Chair D', 'Chairs/Chair E', 'Miscellaneous/Pot',
-                  'Miscellaneous/Pan', 'Miscellaneous/Bowl'],
+        'wet': True, 'label': 'Kitchen',
+        'required': [['Kitchen/Fridge A', 'Kitchen/Fridge B'],
+                     ['Kitchen/Oven', 'Kitchen/Cupboard Sink'],
+                     ['Kitchen/Cupboard A', 'Kitchen/Cupboard B', 'Kitchen/Cupboard C']],
+        'optional': ['Kitchen/Cupboard D', 'Kitchen/Cupboard E', 'Kitchen/Cupboard F',
+                     'Kitchen/Dishwasher', 'Kitchen/Washing Machine',
+                     'Tables/Table C', 'Tables/Table D'],
+        'surface': ['Kitchen/Microwave', 'Kitchen/Toaster', 'Kitchen/Kettle',
+                    'Kitchen/Blender', 'Kitchen/Knife Block', 'Kitchen/Kitchen Roll',
+                    'Miscellaneous/Pot', 'Miscellaneous/Pan', 'Miscellaneous/Bowl',
+                    'Miscellaneous/Plate', 'Miscellaneous/Mug'],
+        'floor': ['Chairs/Chair D', 'Chairs/Chair E', 'Miscellaneous/Bin'],
     },
     'bathroom': {
-        'wet': True,
-        'hiding': ['Bathroom/Bath', 'Bathroom/Shower', 'Bathroom/Sink',
-                   'Bathroom/Toilet', 'Shelves/Wall Shelf A', 'Drawers/Drawer B'],
-        'decor': ['Bathroom/Toilet Rolls', 'Bathroom/Toilet Roll Holder',
-                  'Bathroom/Towel Holder', 'Miscellaneous/Mirror A',
-                  'Miscellaneous/Mirror B', 'Miscellaneous/Bin',
-                  'Miscellaneous/Plant B'],
+        'wet': True, 'label': 'Bathroom',
+        'required': [['Bathroom/Toilet'],
+                     ['Bathroom/Bath', 'Bathroom/Shower'],
+                     ['Bathroom/Sink']],
+        'optional': ['Drawers/Drawer A', 'Drawers/Drawer B', 'Shelves/Wall Shelf A',
+                     'Shelves/Wall Shelf B', 'Shelves/Shelf C',
+                     'Kitchen/Cupboard A', 'Kitchen/Washing Machine'],
+        'surface': ['Bathroom/Toilet Rolls', 'Miscellaneous/Bowl',
+                    'Miscellaneous/Mug', 'Miscellaneous/Plant B'],
+        'floor': ['Miscellaneous/Bin', 'Bathroom/Towel Holder',
+                  'Bathroom/Toilet Roll Holder', 'Miscellaneous/Plant B',
+                  'Miscellaneous/Broom', 'Miscellaneous/Hoover'],
     },
     'study': {
-        'wet': False,
-        'hiding': ['Tables/Desk', 'Shelves/Shelf A', 'Shelves/Shelf B',
-                   'Shelves/Shelf C', 'Drawers/Drawer A', 'Sofas/Sofa C'],
-        'decor': ['Electronics/Pc', 'Electronics/Monitor', 'Electronics/Keyboard',
-                  'Electronics/Laptop', 'Miscellaneous/Books A', 'Miscellaneous/Books B',
-                  'Miscellaneous/Globe', 'Chairs/Chair A', 'Lights/Lamp C'],
+        'wet': False, 'label': 'Study',
+        'required': [['Tables/Desk']],
+        'optional': ['Shelves/Shelf A', 'Shelves/Shelf B', 'Shelves/Shelf C',
+                     'Drawers/Drawer A', 'Sofas/Sofa C'],
+        'surface': ['Electronics/Pc', 'Electronics/Monitor', 'Electronics/Keyboard',
+                    'Electronics/Laptop', 'Miscellaneous/Books A',
+                    'Miscellaneous/Books B', 'Miscellaneous/Globe', 'Lights/Lamp C'],
+        'floor': ['Chairs/Chair A', 'Miscellaneous/Plant A', 'Miscellaneous/Bin'],
     },
 }
+
+# pieces flat/large enough on top to stand something on
+SURFACE_KEYWORDS = ('Table', 'Desk', 'Cupboard', 'Drawer', 'Shelf', 'Washing Machine',
+                    'Dishwasher')
 
 CARPET_MODELS = ['Carpets/Carpet A', 'Carpets/Carpet B', 'Carpets/Carpet C']
 
@@ -229,80 +253,165 @@ def assign_room_types():
     return styles
 
 
-def place_model(name, x, z, collider='box'):
-    path = f'{FURNITURE_MODEL_DIR}/{name}.glb'
-    e = Entity(model=path)
-    bounds = e.model.get_tight_bounds() if e.model else None
-    if bounds:
-        mn, mx = bounds
-        size = mx - mn
-    else:
-        mn, size = Vec3(0, 0, 0), Vec3(1, 1, 1)
+WALL_GAP = 0.08        # breathing room between a piece and the wall behind it
+CORNER_MARGIN = 0.3    # keep pieces from jamming into corners
+DOOR_CLEARANCE = 0.5   # extra space either side of a doorway
+
+
+def model_dims(name):
+    """(size, min_corner) of a model in world units at FURNITURE_SCALE."""
+    e = Entity(model=f'{FURNITURE_MODEL_DIR}/{name}.glb', enabled=False)
+    b = e.model.get_tight_bounds() if e.model else None
+    mn, size = (b[0], b[1] - b[0]) if b else (Vec3(0, 0, 0), Vec3(1, 1, 1))
+    destroy(e)
+    return size * FURNITURE_SCALE, mn * FURNITURE_SCALE
+
+
+def place_model(name, x, z, rot=0.0, y_base=0.0, collider='box'):
+    """Place a model standing on y_base, rotated so its front (-Z) faces `rot`."""
+    e = Entity(model=f'{FURNITURE_MODEL_DIR}/{name}.glb')
+    b = e.model.get_tight_bounds() if e.model else None
+    mn = b[0] if b else Vec3(0, 0, 0)
     e.scale = FURNITURE_SCALE
-    e.rotation_y = random.choice([0, 90, 180, 270])
-    e.position = (x, -mn.y * FURNITURE_SCALE, z)
+    e.rotation_y = rot
+    e.position = (x, y_base - mn.y * FURNITURE_SCALE, z)
     if collider:
         e.collider = collider
-    footprint = max(size.x, size.z) * FURNITURE_SCALE
-    return e, footprint
+    return e
 
 
-def build_furniture(c, r, room_type):
-    spec = ROOM_TYPES[room_type]
-    room_x = c * ROOM
-    room_z = r * ROOM
-    count = random.randint(2, 3)
-    used_spots = []
-    attempts = 0
-    placed = 0
-    while placed < count and attempts < 20:
-        attempts += 1
-        gx = random.uniform(room_x + 1.8, room_x + ROOM - 1.8)
-        gz = random.uniform(room_z + 1.8, room_z + ROOM - 1.8)
-        model_name = random.choice(spec['hiding'])
-        e, footprint = place_model(model_name, gx, gz)
-        if any((gx - ux) ** 2 + (gz - uz) ** 2 < (footprint / 2 + uf / 2 + 0.5) ** 2
-               for ux, uz, uf in used_spots):
-            destroy(e)
-            continue
-        used_spots.append((gx, gz, footprint))
+def free_spans(c, r, v_edges, h_edges):
+    """Per-wall free intervals along each wall, with doorways carved out.
+
+    Returns {wall: [(lo, hi), ...]} in local along-wall coordinates 0..ROOM.
+    Models face -Z at rotation 0, so each wall's rotation points the piece's
+    front into the room.
+    """
+    doors = {
+        'north': h_edges.get((c, r), False),
+        'south': h_edges.get((c, r - 1), False),
+        'east': v_edges.get((c, r), False),
+        'west': v_edges.get((c - 1, r), False),
+    }
+    spans = {}
+    for wall, has_door in doors.items():
+        lo, hi = CORNER_MARGIN, ROOM - CORNER_MARGIN
+        if has_door:
+            d0 = (ROOM - DOOR_W) / 2 - DOOR_CLEARANCE
+            d1 = (ROOM + DOOR_W) / 2 + DOOR_CLEARANCE
+            spans[wall] = [s for s in ((lo, d0), (d1, hi)) if s[1] - s[0] > 0.4]
+        else:
+            spans[wall] = [(lo, hi)]
+    return spans
+
+
+WALL_ROT = {'north': 0, 'south': 180, 'east': 90, 'west': 270}
+
+
+def wall_position(wall, c, r, along, depth):
+    """World (x, z) for a piece of given depth sitting `along` a wall."""
+    x0, z0 = c * ROOM, r * ROOM
+    off = depth / 2 + WALL_GAP
+    if wall == 'north':
+        return x0 + along, z0 + ROOM - off
+    if wall == 'south':
+        return x0 + along, z0 + off
+    if wall == 'east':
+        return x0 + ROOM - off, z0 + along
+    return x0 + off, z0 + along
+
+
+def take_span(spans, width):
+    """Reserve `width` along some wall. Returns (wall, centre) or None."""
+    options = [(w, s) for w, ss in spans.items() for s in ss
+               if s[1] - s[0] >= width + 0.15]
+    if not options:
+        return None
+    wall, (lo, hi) = random.choice(options)
+    centre = random.uniform(lo + width / 2, hi - width / 2)
+    # split the interval around what we just consumed
+    spans[wall].remove((lo, hi))
+    a, b = (lo, centre - width / 2 - 0.1), (centre + width / 2 + 0.1, hi)
+    spans[wall] += [s for s in (a, b) if s[1] - s[0] > 0.4]
+    return wall, centre
+
+
+def add_against_wall(name, c, r, spans, searchable):
+    """Place one piece flat against a free stretch of wall."""
+    size, _ = model_dims(name)
+    slot = take_span(spans, size.x)       # x is the span along the wall
+    if slot is None:
+        return None
+    wall, along = slot
+    x, z = wall_position(wall, c, r, along, size.z)
+    e = place_model(name, x, z, rot=WALL_ROT[wall])
+    e.footprint = max(size.x, size.z)
+    e.top_y = size.y
+    e.is_surface = any(k in name for k in SURFACE_KEYWORDS)
+    house_entities.append(e)
+    room_props.append((x, z, e.footprint / 2))
+    if searchable:
         e.is_hiding_spot = True
         e.has_cat = False
         e.searched = False
-        e.footprint = footprint
-        house_entities.append(e)
         furniture.append(e)
-        placed += 1
+    return e
 
-    for _ in range(random.randint(1, 3)):
-        attempts = 0
-        while attempts < 10:
-            attempts += 1
-            gx = random.uniform(room_x + 1.2, room_x + ROOM - 1.2)
-            gz = random.uniform(room_z + 1.2, room_z + ROOM - 1.2)
-            model_name = random.choice(spec['decor'])
-            e, footprint = place_model(model_name, gx, gz)
-            if any((gx - ux) ** 2 + (gz - uz) ** 2 < (footprint / 2 + uf / 2 + 0.4) ** 2
-                   for ux, uz, uf in used_spots):
-                destroy(e)
-                continue
-            used_spots.append((gx, gz, footprint))
-            house_entities.append(e)
-            break
+
+def build_furniture(c, r, room_type, v_edges, h_edges):
+    spec = ROOM_TYPES[room_type]
+    spans = free_spans(c, r, v_edges, h_edges)
+    placed = []
+
+    # 1. guaranteed pieces - a bedroom always gets a bed, a bathroom a toilet
+    for group in spec['required']:
+        e = add_against_wall(random.choice(group), c, r, spans, True)
+        if e:
+            placed.append(e)
+
+    # 2. fill remaining wall space with extras - rooms this size look bare
+    #    with only the required pieces, so lean towards more
+    extras = random.sample(spec['optional'], min(len(spec['optional']),
+                                                 random.randint(3, 5)))
+    for name in extras:
+        e = add_against_wall(name, c, r, spans, True)
+        if e:
+            placed.append(e)
+
+    # 3. small props go on top of counters and tables where possible
+    surfaces = [e for e in placed if e.is_surface]
+    random.shuffle(surfaces)
+    for name in random.sample(spec['surface'],
+                              min(len(spec['surface']), len(surfaces))):
+        host = surfaces.pop()
+        size, _ = model_dims(name)
+        jitter = max(0.0, (host.footprint - size.x) / 2 - 0.1)
+        e = place_model(name, host.x + random.uniform(-jitter, jitter),
+                        host.z, rot=host.rotation_y, y_base=host.top_y,
+                        collider=None)
+        house_entities.append(e)
+
+    # 4. floor-standing props against whatever wall is left
+    for name in random.sample(spec['floor'], min(len(spec['floor']),
+                                                 random.randint(2, 3))):
+        add_against_wall(name, c, r, spans, False)
 
     if not spec['wet']:
         carpet_name = random.choice(CARPET_MODELS)
-        carpet, _ = place_model(carpet_name, room_x + ROOM / 2, room_z + ROOM / 2, collider=None)
+        carpet = place_model(carpet_name, c * ROOM + ROOM / 2,
+                             r * ROOM + ROOM / 2, rot=random.choice([0, 90]),
+                             collider=None)
         carpet.y += 0.02
         house_entities.append(carpet)
 
 
 def build_house():
-    global cat, game_over
+    global cat, game_over, current_room_types
     for e in house_entities:
         destroy(e)
     house_entities.clear()
     furniture.clear()
+    room_props.clear()
     if cat:
         destroy(cat)
         cat = None
@@ -310,6 +419,7 @@ def build_house():
 
     v_edges, h_edges = generate_doors()
     room_types = assign_room_types()
+    current_room_types = room_types
 
     # single slab carries the collision; per-room quads on top carry the look
     floor = Entity(model='cube', color=color.rgb32(120, 110, 100),
@@ -344,7 +454,7 @@ def build_house():
 
     for r in range(GRID_H):
         for c in range(GRID_W):
-            build_furniture(c, r, room_types[(c, r)])
+            build_furniture(c, r, room_types[(c, r)], v_edges, h_edges)
 
     hiding_spot = random.choice(furniture)
     hiding_spot.has_cat = True
@@ -356,12 +466,45 @@ def build_house():
                  enabled=False, unlit=True)
     house_entities.append(cat)
 
-    player.position = (ROOM / 2, PLAYER_Y, ROOM / 2)
+    player.position = find_spawn()
     player.rotation_y = 0
     camera_pivot.rotation_y = 0
     message.text = ''
     hint_text.text = ''
     status_text.text = 'Rooms: %d   Furniture: %d' % (GRID_W * GRID_H, len(furniture))
+
+
+PLAYER_RADIUS = 0.45
+
+
+def find_spawn():
+    """Pick a standing spot that isn't inside any furniture.
+
+    Room centres are normally clear now that furniture hugs the walls, but a
+    big piece can still reach in, so every candidate is distance-checked
+    against the props actually placed.
+    """
+    def clear(x, z):
+        return all((x - px) ** 2 + (z - pz) ** 2 > (rad + PLAYER_RADIUS + 0.2) ** 2
+                   for px, pz, rad in room_props)
+
+    candidates = []
+    for r in range(GRID_H):
+        for c in range(GRID_W):
+            cx, cz = c * ROOM + ROOM / 2, r * ROOM + ROOM / 2
+            candidates.append((cx, cz))
+            for dx, dz in ((-1.2, 0), (1.2, 0), (0, -1.2), (0, 1.2)):
+                candidates.append((cx + dx, cz + dz))
+    random.shuffle(candidates)
+
+    for x, z in candidates:
+        if clear(x, z):
+            return (x, PLAYER_Y, z)
+    # nothing was clear (shouldn't happen) - fall back to the emptiest spot
+    best = max(candidates,
+               key=lambda p: min(((p[0] - px) ** 2 + (p[1] - pz) ** 2
+                                  for px, pz, _ in room_props), default=1e9))
+    return (best[0], PLAYER_Y, best[1])
 
 
 PLAYER_Y = 0.9   # half of collider height, so feet rest on the floor
@@ -427,6 +570,7 @@ hint_text = Text(text='', position=(-0.62, -0.45), scale=1.1)
 credit_text = Text(text='Cat model by madtrollstudio (CC BY 3.0)',
                    position=(-0.62, -0.485), scale=0.55, color=color.rgba(1, 1, 1, 0.55))
 status_text = Text(text='', position=(0.3, 0.47), scale=0.8)
+room_text = Text(text='', position=(-0.62, 0.42), scale=1.0, color=color.rgba(1, 1, 1, 0.75))
 
 
 def nearest_hiding_spot():
@@ -521,6 +665,14 @@ def update():
 
         camera_pivot.position = player.position
         update_camera()
+
+        # name the room you're standing in
+        rc = int(player.x // ROOM)
+        rr = int(player.z // ROOM)
+        rtype = current_room_types.get((rc, rr))
+        label = ROOM_TYPES[rtype]['label'] if rtype else ''
+        if room_text.text != label:
+            room_text.text = label
 
         if cat:
             dist = ((cat.x - player.x) ** 2 + (cat.z - player.z) ** 2) ** 0.5
