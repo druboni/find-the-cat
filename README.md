@@ -29,6 +29,11 @@ Built in Python with the [Ursina](https://www.ursinaengine.org/) engine.
 - **Timed, with a best score.** A clock and search counter run each round; finding
   the cat shows your time and how many pieces you checked, and your fastest find is
   saved between sessions.
+- **A proper menu.** The game opens on a title screen over a slowly orbiting
+  dollhouse view of the generated house. Options cover mouse sensitivity, invert Y,
+  volume, fullscreen, hint text on/off, and house size (3×3 up to 5×5) — all saved
+  between sessions. <kbd>Esc</kbd> pauses to the menu without losing your round
+  (the timer stops counting while paused).
 - **Guaranteed-connected layout.** Doorways are generated from a random spanning
   tree, so every room is always reachable, with extra doors added for loops so it
   doesn't feel like a maze.
@@ -132,6 +137,24 @@ planted at any speed, and makes the walk/run switch seamless.
 
 **Assets** — the furniture pack ships as FBX, which Panda3D cannot load, so all
 126 models were batch-converted to glTF with headless Blender.
+
+**Two more non-obvious fixes, both specific to how this renders:**
+
+- *The character looked dark/near-black.* Blender exports material colors in
+  linear space, correct for a PBR renderer that gamma-corrects at display time.
+  Ursina, without `simplepbr`, uses Panda3D's fixed-function pipeline instead,
+  which displays those values raw — a mid-tone shirt color like linear 0.116
+  shows as near-black. `tools/gamma_fix_glb.py` bakes the sRGB encode
+  (`c^(1/2.2)`) into the baked pose `.glb` files themselves.
+- *Walls had no texture in the packaged exe, but were fine from source.* A
+  PyInstaller onefile exe unpacks to a temp folder (`sys._MEIPASS`) at launch,
+  not to the folder the exe lives in, so `main.py` points Ursina's asset loader
+  there. But Ursina's `texture_importer` module builds its own search-path list
+  once, at import time — before that override ever runs — and that stale list
+  is what the `texture=` kwarg actually searches (model loading takes a
+  different, lazy path, which is why furniture rendered fine while flat wall
+  textures silently failed). The fix rebuilds `texture_importer.folders`
+  immediately after overriding `asset_folder`.
 
 ## Credits and licensing
 

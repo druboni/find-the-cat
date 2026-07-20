@@ -8,7 +8,7 @@ from pathlib import Path
 from ursina import (
     Ursina, Entity, Text, Sky, DirectionalLight, AmbientLight, Audio,
     color, held_keys, mouse, time, destroy, camera, window, Vec3,
-    raycast, scene, clamp, application
+    raycast, scene, clamp, application, Button, Slider
 )
 from ursina.collider import BoxCollider
 from panda3d.core import TransparencyAttrib
@@ -18,6 +18,16 @@ from panda3d.core import TransparencyAttrib
 # there so 'assets/...' paths keep resolving.
 if getattr(sys, 'frozen', False):
     application.asset_folder = Path(sys._MEIPASS)
+    application.compressed_textures_folder = application.asset_folder / 'textures_compressed'
+    # texture_importer builds its search list at import time, so it captured
+    # the pre-override asset folder; models resolve lazily but textures would
+    # silently fall back to untextured without this rebuild.
+    from ursina import texture_importer
+    texture_importer.folders = [
+        application.compressed_textures_folder,
+        application.asset_folder,
+        application.internal_textures_folder,
+    ]
 
 ROOM = 8            # interior size of each room (units)
 WALL_H = 3.5
@@ -51,23 +61,50 @@ TEX_FLOOR_WOOD = 'assets/textures/floor_wood.jpg'
 TEX_FLOOR_TILE = 'assets/textures/floor_tile.jpg'
 TEX_WALL = 'assets/textures/wall_plaster.jpg'
 
-# best time lives next to the user's data, not the (possibly read-only) exe
+# saved data (best time + options) lives next to the user's data, not the
+# (possibly read-only) exe
 SAVE_PATH = Path(os.environ.get('APPDATA', Path.home())) / 'FindTheCat' / 'save.json'
+
+DEFAULT_SETTINGS = {
+    'sensitivity': 1.0,    # mouse look multiplier
+    'invert_y': False,
+    'volume': 0.5,         # master audio volume
+    'fullscreen': False,
+    'hints': True,         # warm/cold text readout
+    'house_size': 3,       # rooms per side
+}
+
+
+def load_data():
+    try:
+        return json.loads(SAVE_PATH.read_text())
+    except Exception:
+        return {}
+
+
+def save_data(**fields):
+    try:
+        d = load_data()
+        d.update(fields)
+        SAVE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        SAVE_PATH.write_text(json.dumps(d))
+    except Exception:
+        pass
 
 
 def load_best():
-    try:
-        return json.loads(SAVE_PATH.read_text()).get('best_time')
-    except Exception:
-        return None
+    return load_data().get('best_time')
 
 
 def save_best(seconds):
-    try:
-        SAVE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        SAVE_PATH.write_text(json.dumps({'best_time': seconds}))
-    except Exception:
-        pass
+    save_data(best_time=seconds)
+
+
+settings = {**DEFAULT_SETTINGS, **load_data().get('settings', {})}
+
+
+def save_settings():
+    save_data(settings=settings)
 
 
 def fmt_time(seconds):
@@ -95,6 +132,11 @@ tell = None               # the "peeking" cat shown near the correct furniture
 game_over = False
 next_meow = 0.0            # wall-clock time of the cat's next meow
 TELL_RANGE = 3.2          # how close before the peek shows
+
+game_state = 'menu'       # 'menu' | 'options' | 'playing'
+ceiling_entity = None     # hidden in the menu so the orbit camera sees inside
+menu_orbit = 0.0          # angle of the menu backdrop camera
+pause_started = 0.0       # when the current pause began, to keep the timer fair
 start_time = 0.0          # when the current round began
 finish_time = 0.0         # elapsed seconds when the cat was found
 searches = 0              # how many pieces searched this round
@@ -487,12 +529,15 @@ def build_house():
 
     # ceiling: encloses the house and cozies it up. It carries a collider so the
     # third-person camera's wall-avoidance raycast pulls it back down whenever a
-    # steep upward look would poke the camera through the roof.
-    ceiling = Entity(model='cube', color=color.rgb32(238, 232, 222), unlit=True,
-                     collider='box',
-                     position=(GRID_W * ROOM / 2, WALL_H + 0.15, GRID_H * ROOM / 2),
-                     scale=(GRID_W * ROOM, 0.3, GRID_H * ROOM))
-    house_entities.append(ceiling)
+    # steep upward look would poke the camera through the roof. Kept globally so
+    # the menu can hide it for its dollhouse orbit view.
+    global ceiling_entity
+    ceiling_entity = Entity(model='cube', color=color.rgb32(238, 232, 222), unlit=True,
+                            collider='box',
+                            position=(GRID_W * ROOM / 2, WALL_H + 0.15, GRID_H * ROOM / 2),
+                            scale=(GRID_W * ROOM, 0.3, GRID_H * ROOM),
+                            enabled=(game_state == 'playing'))
+    house_entities.append(ceiling_entity)
 
     for r in range(GRID_H):
         make_wall((0, WALL_H / 2, r * ROOM + ROOM / 2), (WALL_T, WALL_H, ROOM))
@@ -554,7 +599,8 @@ def build_house():
     for w in (win_panel, win_title, win_stats, win_best, win_prompt):
         w.enabled = False
     for w in GAMEPLAY_HUD:
-        w.enabled = True
+        w.enabled = (game_state == 'playing')
+    hint_text.enabled = settings['hints'] and game_state == 'playing'
 
 
 PLAYER_RADIUS = 0.45
@@ -636,7 +682,7 @@ cam_pitch = 14.0        # elevation of the camera; higher = looking down
 camera_pivot = Entity()
 camera.parent = scene
 camera.fov = 80
-mouse.locked = True
+mouse.locked = False   # the game opens on the menu; play locks the cursor
 
 
 def update_camera():
@@ -691,6 +737,138 @@ GAMEPLAY_HUD = (instructions, hint_text, credit_text, status_text,
                 room_text, timer_text)
 
 
+# ---------------------------------------------------------------- menu / options
+
+def _menu_button(text, y, on_click, parent):
+    return Button(text=text, parent=parent, y=y, scale=(0.34, 0.07),
+                  color=color.rgb32(45, 40, 36), highlight_color=color.rgb32(70, 60, 50),
+                  on_click=on_click)
+
+
+menu_root = Entity(parent=camera.ui)
+menu_dim = Entity(parent=menu_root, model='quad',
+                  scale=(camera.aspect_ratio + 0.5, 1.3, 1),
+                  color=color.rgba(0, 0, 0, 0.45), z=0.6)
+menu_title = Text(text='Find the Cat', parent=menu_root, origin=(0, 0),
+                  position=(0, 0.28), scale=3.2, color=color.rgb32(232, 163, 61))
+menu_credit = Text(text='Cat model by madtrollstudio (CC BY 3.0)', parent=menu_root,
+                   origin=(0, 0), position=(0, -0.44), scale=0.6,
+                   color=color.rgba(1, 1, 1, 0.5))
+
+options_root = Entity(parent=camera.ui, enabled=False)
+options_dim = Entity(parent=options_root, model='quad',
+                     scale=(camera.aspect_ratio + 0.5, 1.3, 1),
+                     color=color.rgba(0, 0, 0, 0.6), z=0.6)
+options_title = Text(text='Options', parent=options_root, origin=(0, 0),
+                     position=(0, 0.32), scale=2.0)
+
+
+def enter_menu():
+    global game_state, pause_started
+    game_state = 'menu'
+    pause_started = time.time()
+    mouse.locked = False
+    menu_root.enabled = True
+    options_root.enabled = False
+    for w in GAMEPLAY_HUD:
+        w.enabled = False
+    for w in (win_panel, win_title, win_stats, win_best, win_prompt):
+        w.enabled = False
+    if ceiling_entity:
+        ceiling_entity.enabled = False
+    visible_pose.enabled = False
+    menu_play.text = 'Resume' if (start_time and not game_over) else 'Play'
+
+
+def start_playing(new_house=False):
+    global game_state, start_time
+    if new_house or game_over or not start_time:
+        build_house()
+    elif pause_started:
+        # don't count time spent in the menu against the player
+        start_time += time.time() - pause_started
+    game_state = 'playing'
+    mouse.locked = True
+    menu_root.enabled = False
+    options_root.enabled = False
+    for w in GAMEPLAY_HUD:
+        w.enabled = True
+    hint_text.enabled = settings['hints']
+    if ceiling_entity:
+        ceiling_entity.enabled = True
+    visible_pose.enabled = True
+
+
+def enter_options():
+    global game_state
+    game_state = 'options'
+    menu_root.enabled = False
+    options_root.enabled = True
+
+
+menu_play = _menu_button('Play', 0.12, lambda: start_playing(), menu_root)
+menu_new = _menu_button('New house', 0.02, lambda: start_playing(new_house=True), menu_root)
+menu_opts = _menu_button('Options', -0.08, enter_options, menu_root)
+menu_quit = _menu_button('Quit', -0.18, application.quit, menu_root)
+
+
+def apply_settings():
+    Audio.volume_multiplier = settings['volume']
+    window.fullscreen = settings['fullscreen']
+    hint_text.enabled = settings['hints'] and game_state == 'playing'
+    save_settings()
+
+
+def _set_sensitivity():
+    settings['sensitivity'] = round(opt_sens.value, 2)
+    save_settings()
+
+
+def _set_volume():
+    settings['volume'] = round(opt_vol.value, 2)
+    apply_settings()
+
+
+def _toggle(key, button, label):
+    settings[key] = not settings[key]
+    button.text = f'{label}: {"On" if settings[key] else "Off"}'
+    apply_settings()
+
+
+def _cycle_size():
+    global GRID_W, GRID_H
+    order = [3, 4, 5]
+    settings['house_size'] = order[(order.index(settings['house_size']) + 1) % len(order)]
+    GRID_W = GRID_H = settings['house_size']
+    opt_size.text = f'House size: {GRID_W}x{GRID_H}'
+    save_settings()
+
+
+opt_sens = Slider(min=0.3, max=2.5, default=settings['sensitivity'], dynamic=True,
+                  text='Mouse sensitivity', parent=options_root,
+                  position=(-0.22, 0.20), scale=0.9)
+opt_sens.on_value_changed = _set_sensitivity
+opt_vol = Slider(min=0.0, max=1.0, default=settings['volume'], dynamic=True,
+                 text='Volume', parent=options_root,
+                 position=(-0.22, 0.11), scale=0.9)
+opt_vol.on_value_changed = _set_volume
+opt_invert = _menu_button(f'Invert Y: {"On" if settings["invert_y"] else "Off"}',
+                          0.0, lambda: _toggle('invert_y', opt_invert, 'Invert Y'),
+                          options_root)
+opt_full = _menu_button(f'Fullscreen: {"On" if settings["fullscreen"] else "Off"}',
+                        -0.09, lambda: _toggle('fullscreen', opt_full, 'Fullscreen'),
+                        options_root)
+opt_hints = _menu_button(f'Hint text: {"On" if settings["hints"] else "Off"}',
+                         -0.18, lambda: _toggle('hints', opt_hints, 'Hint text'),
+                         options_root)
+opt_size = _menu_button(f'House size: {settings["house_size"]}x{settings["house_size"]}',
+                        -0.27, _cycle_size, options_root)
+opt_size_note = Text(text='(house size applies to the next new house)',
+                     parent=options_root, origin=(0, 0), position=(0, -0.335),
+                     scale=0.62, color=color.rgba(1, 1, 1, 0.55))
+opt_back = _menu_button('Back', -0.41, enter_menu, options_root)
+
+
 def nearest_hiding_spot():
     best = None
     best_d = SEARCH_RANGE
@@ -705,7 +883,14 @@ def nearest_hiding_spot():
 def input(key):
     global game_over
     if key == 'escape':
-        mouse.locked = not mouse.locked
+        if game_state == 'playing':
+            enter_menu()
+        elif game_state == 'options':
+            enter_menu()
+        elif start_time and not game_over:
+            start_playing()       # Esc in menu resumes an active round
+        return
+    if game_state != 'playing':
         return
     if key == 'r':
         build_house()
@@ -772,13 +957,34 @@ def show_pose(pose):
         visible_pose = pose
 
 
+def menu_backdrop_camera():
+    """Slow dollhouse orbit above the (ceiling-less) house behind the menus."""
+    global menu_orbit
+    menu_orbit += time.dt * 9      # degrees per second
+    cx = GRID_W * ROOM / 2
+    cz = GRID_H * ROOM / 2
+    radius = GRID_W * ROOM * 0.85
+    height = GRID_W * ROOM * 0.72
+    a = math.radians(menu_orbit)
+    camera.world_position = Vec3(cx + math.sin(a) * radius, height,
+                                 cz + math.cos(a) * radius)
+    pitch = math.degrees(math.atan2(height, radius))
+    camera.rotation = (pitch, menu_orbit + 180, 0)
+
+
 def update():
+    if game_state != 'playing':
+        menu_backdrop_camera()
+        return
     if not game_over:
         global cam_pitch
         # cap per-frame look deltas: refocusing the window or re-locking the
         # cursor can report one giant velocity spike that slews the view wildly
-        mvx = clamp(mouse.velocity[0], -0.2, 0.2)
-        mvy = clamp(mouse.velocity[1], -0.2, 0.2)
+        sens = settings['sensitivity']
+        mvx = clamp(mouse.velocity[0], -0.2, 0.2) * sens
+        mvy = clamp(mouse.velocity[1], -0.2, 0.2) * sens
+        if settings['invert_y']:
+            mvy = -mvy
         camera_pivot.rotation_y += mvx * 40
         # mouse up = look up: raising the mouse lowers the camera's elevation
         cam_pitch = clamp(cam_pitch - mvy * 40,
@@ -877,5 +1083,37 @@ def update_meow(dist):
 
 
 best_time = load_best()
+GRID_W = GRID_H = settings['house_size']
+apply_settings()
 build_house()
+start_time = 0            # no round underway until the player hits Play
+enter_menu()
+
+# hidden debug hooks, active in both source and the packaged exe (whose window
+# we can't otherwise inspect):
+#   FTC_SHOT=<prefix>        screenshot after FTC_SHOT_DELAY seconds
+#   FTC_AUTOPLAY=1           click Play and take a few steps, so the screenshot
+#                            shows actual gameplay instead of the menu
+#   FTC_QUIT=1               quit after the screenshot
+if os.environ.get('FTC_SHOT'):
+    from ursina import invoke as _invoke
+    _delay = float(os.environ.get('FTC_SHOT_DELAY', '3'))
+
+    if os.environ.get('FTC_AUTOPLAY'):
+        def _autoplay():
+            menu_play.on_click()
+            camera_pivot.rotation_y = 25
+            held_keys['w'] = 1
+        def _autostop():
+            held_keys['w'] = 0
+        _invoke(_autoplay, delay=max(_delay - 1.4, 0.2))
+        _invoke(_autostop, delay=max(_delay - 0.3, 0.5))
+
+    def _debug_shot():
+        base.screenshot(namePrefix=os.environ['FTC_SHOT'], defaultFilename=0)
+        print('FTC SHOT')
+    _invoke(_debug_shot, delay=_delay)
+    if os.environ.get('FTC_QUIT'):
+        _invoke(application.quit, delay=_delay + 0.5)
+
 app.run()
