@@ -79,9 +79,12 @@
       and your cat is hiding in one of the furniture pieces.
     </p>
     <div class="btns">
-      <a class="btn primary" href="https://github.com/druboni/find-the-cat">View on GitHub</a>
-      <a class="btn" href="#run">How to run it</a>
+      <a class="btn primary" href="https://github.com/druboni/find-the-cat/releases/latest">Download for Windows</a>
+      <a class="btn" href="https://github.com/druboni/find-the-cat">View on GitHub</a>
     </div>
+    <p class="tag" style="margin-top:18px;font-size:.92rem">
+      One self-contained <code>.exe</code> — no Python, no install.
+    </p>
   </div>
 </header>
 
@@ -112,8 +115,16 @@
         <p>Pieces sit flat against walls facing into the room, doorways stay clear, and kettles and lamps go on the counters rather than the floor.</p>
       </div>
       <div class="card">
-        <h3>Warmer / colder</h3>
-        <p>A proximity hint keeps a nine-room search from turning into brute force.</p>
+        <h3>Hear the cat</h3>
+        <p>It meows on its own, panned toward its hiding spot and louder as you close in, so you can track it by ear.</p>
+      </div>
+      <div class="card">
+        <h3>A tell when you're close</h3>
+        <p>Get right up to the correct piece and the cat's tail pokes out from behind it. No more blind guessing.</p>
+      </div>
+      <div class="card">
+        <h3>Timed, with a best score</h3>
+        <p>A clock and search counter run each round; your fastest find is saved between sessions.</p>
       </div>
       <div class="card">
         <h3>Always connected</h3>
@@ -147,7 +158,14 @@
 
 <section id="run">
   <div class="wrap">
-    <h2>Running it</h2>
+    <h2>Play it</h2>
+    <p class="lede">
+      The easiest way: download <strong>FindTheCat.exe</strong> from the
+      <a href="https://github.com/druboni/find-the-cat/releases/latest">Releases page</a>
+      and double-click. One self-contained file, no Python needed.
+    </p>
+
+    <h2 style="margin-top:36px">Or run from source</h2>
     <p class="lede">
       Needs Python 3.11 — Panda3D, which Ursina builds on, doesn't publish wheels
       for 3.14 yet.
@@ -166,9 +184,9 @@ venv\Scripts\python.exe main.py</code></pre>
     <table>
       <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Move</td></tr>
       <tr><td><kbd>Shift</kbd></td><td>Sprint</td></tr>
-      <tr><td>Mouse</td><td>Look / orbit camera</td></tr>
+      <tr><td>Mouse</td><td>Look / orbit camera (up, down and around)</td></tr>
       <tr><td><kbd>E</kbd></td><td>Search nearby furniture</td></tr>
-      <tr><td><kbd>R</kbd></td><td>Generate a new house</td></tr>
+      <tr><td><kbd>R</kbd></td><td>New house / play again</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>Release the mouse cursor</td></tr>
     </table>
   </div>

@@ -21,16 +21,30 @@ Built in Python with the [Ursina](https://www.ursinaengine.org/) engine.
   walls facing into the room rather than scattered across the floor, doorways
   are kept clear, and small props like kettles and lamps are set on top of the
   counters and tables rather than on the ground.
-- **Warmer / colder hints.** A proximity readout tells you roughly how close you
-  are, so a nine-room house doesn't turn into pure brute force.
+- **Hear the cat.** It meows on its own, panned left/right toward wherever it's
+  hiding and louder as you get closer, so you can home in by ear. There's still a
+  warmer/colder readout as a backup.
+- **A tell when you're close.** Get right up to the correct piece and the cat's
+  tail pokes out from behind it — so close-range search isn't blind guessing.
+- **Timed, with a best score.** A clock and search counter run each round; finding
+  the cat shows your time and how many pieces you checked, and your fastest find is
+  saved between sessions.
 - **Guaranteed-connected layout.** Doorways are generated from a random spanning
   tree, so every room is always reachable, with extra doors added for loops so it
   doesn't feel like a maze.
 - **An animated character.** Separate walk and run cycles plus idle, driven by
   distance travelled rather than a timer so the feet stay planted at any speed.
-  The camera pulls in when a wall would otherwise block your view.
+  Full mouse-look (including up/down), and the camera pulls in when a wall or the
+  ceiling would otherwise block your view.
 
-## Running it
+## Download and play (Windows)
+
+Grab the latest **`FindTheCat.exe`** from the
+[Releases page](https://github.com/druboni/find-the-cat/releases/latest) and
+double-click it. It's a single self-contained file — no Python, no install. The
+first launch takes a few seconds while it unpacks itself.
+
+## Running from source
 
 Requires Python 3.11 (Panda3D, which Ursina builds on, has no wheels for 3.14
 yet).
@@ -46,15 +60,26 @@ venv\Scripts\python.exe main.py
 
 On macOS or Linux use `python3.11 -m venv venv` and `venv/bin/python`.
 
+## Building the .exe yourself
+
+```bash
+venv\Scripts\python.exe -m pip install pyinstaller
+venv\Scripts\python.exe tools\build_exe.py
+```
+
+This produces a single `dist\FindTheCat.exe` with every asset bundled in. See
+[tools/build_exe.py](tools/build_exe.py) for how the Ursina/Panda3D data files
+are collected.
+
 ## Controls
 
 | Key | Action |
 | --- | --- |
 | <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> | Move |
 | <kbd>Shift</kbd> | Sprint |
-| Mouse | Look / orbit camera |
+| Mouse | Look / orbit camera (up, down and around) |
 | <kbd>E</kbd> | Search nearby furniture |
-| <kbd>R</kbd> | Generate a new house |
+| <kbd>R</kbd> | Generate a new house / play again |
 | <kbd>Esc</kbd> | Release the mouse cursor |
 
 ## Screenshots

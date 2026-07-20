@@ -21,6 +21,8 @@ These are CC0 and carry no obligations; they are listed for provenance only.
   (126 FBX); if you know it to be a different pack, update this entry.*
 - **Textures** — [Poly Haven](https://polyhaven.com/): `plank_flooring_03`,
   `painted_plaster_wall`, `interior_tiles`. CC0.
+- **Cat meow sounds** — [BigSoundBank](https://bigsoundbank.com/) by Joseph
+  Sardin ("Little meow of a cat" #1 and #9). CC0 / public-domain equivalent.
 
 ## Asset pipeline notes
 

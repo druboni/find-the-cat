@@ -1,12 +1,23 @@
+import math
+import os
+import sys
+import json
 import random
+from pathlib import Path
 
 from ursina import (
-    Ursina, Entity, Text, Sky, DirectionalLight, AmbientLight,
+    Ursina, Entity, Text, Sky, DirectionalLight, AmbientLight, Audio,
     color, held_keys, mouse, time, destroy, camera, window, Vec3,
-    raycast, scene
+    raycast, scene, clamp, application
 )
 from ursina.collider import BoxCollider
 from panda3d.core import TransparencyAttrib
+
+# When frozen into a PyInstaller onefile exe, the bundled files are unpacked to
+# sys._MEIPASS rather than sitting next to the exe. Point Ursina's asset loader
+# there so 'assets/...' paths keep resolving.
+if getattr(sys, 'frozen', False):
+    application.asset_folder = Path(sys._MEIPASS)
 
 ROOM = 8            # interior size of each room (units)
 WALL_H = 3.5
@@ -40,14 +51,39 @@ TEX_FLOOR_WOOD = 'assets/textures/floor_wood.jpg'
 TEX_FLOOR_TILE = 'assets/textures/floor_tile.jpg'
 TEX_WALL = 'assets/textures/wall_plaster.jpg'
 
+# best time lives next to the user's data, not the (possibly read-only) exe
+SAVE_PATH = Path(os.environ.get('APPDATA', Path.home())) / 'FindTheCat' / 'save.json'
+
+
+def load_best():
+    try:
+        return json.loads(SAVE_PATH.read_text()).get('best_time')
+    except Exception:
+        return None
+
+
+def save_best(seconds):
+    try:
+        SAVE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        SAVE_PATH.write_text(json.dumps({'best_time': seconds}))
+    except Exception:
+        pass
+
+
+def fmt_time(seconds):
+    m, s = divmod(int(seconds), 60)
+    return f'{m}:{s:02d}'
+
 
 app = Ursina()
 window.title = 'Find the Cat'
 
 Sky()
-AmbientLight(color=color.rgba(0.35, 0.35, 0.35, 1))
+# warm, soft interior light: higher ambient so shadowed sides stay readable,
+# a gently warm directional key rather than a harsh white one
+AmbientLight(color=color.rgba(0.5, 0.47, 0.42, 1))
 sun = DirectionalLight()
-sun.color = color.rgba(0.55, 0.55, 0.55, 1)
+sun.color = color.rgba(0.5, 0.47, 0.4, 1)
 sun.look_at(Vec3(1, -1, 1))
 
 house_entities = []
@@ -55,7 +91,18 @@ furniture = []
 room_props = []            # (x, z, radius) of every placed prop, for spawn checks
 current_room_types = {}    # (col, row) -> room type name
 cat = None
+tell = None               # the "peeking" cat shown near the correct furniture
 game_over = False
+next_meow = 0.0            # wall-clock time of the cat's next meow
+TELL_RANGE = 3.2          # how close before the peek shows
+start_time = 0.0          # when the current round began
+finish_time = 0.0         # elapsed seconds when the cat was found
+searches = 0              # how many pieces searched this round
+best_time = None          # fastest find, persisted between runs
+
+# how far a meow carries; the cat calls more often the closer you are
+MEOW_MAX_DIST = 22.0
+MEOW_FILES = ('assets/audio/meow', 'assets/audio/meow2')
 
 
 class UnionFind:
@@ -438,6 +485,15 @@ def build_house():
                 scale=(ROOM, 1, ROOM))
             house_entities.append(panel)
 
+    # ceiling: encloses the house and cozies it up. It carries a collider so the
+    # third-person camera's wall-avoidance raycast pulls it back down whenever a
+    # steep upward look would poke the camera through the roof.
+    ceiling = Entity(model='cube', color=color.rgb32(238, 232, 222), unlit=True,
+                     collider='box',
+                     position=(GRID_W * ROOM / 2, WALL_H + 0.15, GRID_H * ROOM / 2),
+                     scale=(GRID_W * ROOM, 0.3, GRID_H * ROOM))
+    house_entities.append(ceiling)
+
     for r in range(GRID_H):
         make_wall((0, WALL_H / 2, r * ROOM + ROOM / 2), (WALL_T, WALL_H, ROOM))
         make_wall((GRID_W * ROOM, WALL_H / 2, r * ROOM + ROOM / 2), (WALL_T, WALL_H, ROOM))
@@ -466,12 +522,39 @@ def build_house():
                  enabled=False, unlit=True)
     house_entities.append(cat)
 
+    # subtle "tell": a small cat tucked against the side edge of the correct
+    # piece so only a bit pokes out, shown only when you're right next to it
+    global tell
+    rot = math.radians(hiding_spot.rotation_y)
+    side = Vec3(-math.cos(rot), 0, math.sin(rot))   # along the wall
+    front = Vec3(-math.sin(rot), 0, -math.cos(rot))  # into the room
+    reach = getattr(hiding_spot, 'footprint', 1.0) * 0.5
+    sign = random.choice((-1, 1))
+    tx = hiding_spot.x + side.x * reach * sign + front.x * 0.15
+    tz = hiding_spot.z + side.z * reach * sign + front.z * 0.15
+    tell = Entity(model=CAT_MODEL, scale=CAT_SCALE * 0.75,
+                  position=(tx, 0.02, tz),
+                  rotation_y=hiding_spot.rotation_y + 90 * sign,
+                  enabled=False, unlit=True)
+    house_entities.append(tell)
+
+    global next_meow
+    next_meow = time.time() + random.uniform(1.5, 3.0)
+
     player.position = find_spawn()
     player.rotation_y = 0
     camera_pivot.rotation_y = 0
     message.text = ''
     hint_text.text = ''
     status_text.text = 'Rooms: %d   Furniture: %d' % (GRID_W * GRID_H, len(furniture))
+
+    global start_time, searches
+    start_time = time.time()
+    searches = 0
+    for w in (win_panel, win_title, win_stats, win_best, win_prompt):
+        w.enabled = False
+    for w in GAMEPLAY_HUD:
+        w.enabled = True
 
 
 PLAYER_RADIUS = 0.45
@@ -541,25 +624,33 @@ idle_pose.enabled = True
 visible_pose = idle_pose
 gait_phase = 0.0   # 0..1 position within the current cycle
 
-CAM_HEIGHT = 2.0
 CAM_DIST = 4.5
-CAM_MIN_DIST = 1.2
+CAM_MIN_DIST = 1.0
+CAM_TARGET_Y = 1.35     # look at roughly the player's upper body
+CAM_PITCH_MIN = -32     # most you can tilt up
+CAM_PITCH_MAX = 45      # most you can tilt down
+cam_pitch = 14.0        # elevation of the camera; higher = looking down
 
+# camera_pivot carries yaw only (movement basis reads from it); the 3D camera
+# lives in world space and orbits the player using yaw + pitch
 camera_pivot = Entity()
-camera.parent = camera_pivot
-camera.position = (0, CAM_HEIGHT, -CAM_DIST)
-camera.rotation_x = 16
+camera.parent = scene
 camera.fov = 80
 mouse.locked = True
 
 
 def update_camera():
-    """Pull the camera in when a wall would otherwise sit between it and the player."""
-    origin = camera_pivot.world_position + Vec3(0, CAM_HEIGHT, 0)
-    back = -camera_pivot.forward
-    hit = raycast(origin, back, distance=CAM_DIST, ignore=(player,), traverse_target=scene)
-    dist = max(hit.distance - 0.35, CAM_MIN_DIST) if hit.hit else CAM_DIST
-    camera.position = (0, CAM_HEIGHT, -dist)
+    """Orbit the player at yaw+pitch, pulling in when a wall (or ceiling) blocks."""
+    target = player.world_position + Vec3(0, CAM_TARGET_Y, 0)
+    back = camera_pivot.back                 # horizontal, behind the player
+    pitch = math.radians(cam_pitch)
+    horiz = math.cos(pitch)
+    direction = Vec3(back.x * horiz, math.sin(pitch), back.z * horiz).normalized()
+    hit = raycast(target, direction, distance=CAM_DIST,
+                  ignore=(player,), traverse_target=scene)
+    dist = max(hit.distance - 0.3, CAM_MIN_DIST) if hit.hit else CAM_DIST
+    camera.world_position = target + direction * dist
+    camera.look_at(target)
 
 instructions = Text(
     text='WASD move | Shift sprint | Mouse look | E search | R new house | Esc release mouse',
@@ -571,6 +662,25 @@ credit_text = Text(text='Cat model by madtrollstudio (CC BY 3.0)',
                    position=(-0.62, -0.485), scale=0.55, color=color.rgba(1, 1, 1, 0.55))
 status_text = Text(text='', position=(0.3, 0.47), scale=0.8)
 room_text = Text(text='', position=(-0.62, 0.42), scale=1.0, color=color.rgba(1, 1, 1, 0.75))
+timer_text = Text(text='', position=(0.62, 0.47), scale=0.9, origin=(1, 0))
+
+# win overlay: dim panel + result text, hidden until the cat is found.
+# width spans the full aspect-corrected UI so nothing shows past its edges.
+win_panel = Entity(parent=camera.ui, model='quad',
+                   scale=(camera.aspect_ratio + 0.5, 1.3, 1),
+                   color=color.rgba(0, 0, 0, 0.78), enabled=False, z=0.5)
+win_title = Text(text='', parent=camera.ui, origin=(0, 0), position=(0, 0.14),
+                 scale=2.4, color=color.lime, enabled=False)
+win_stats = Text(text='', parent=camera.ui, origin=(0, 0), position=(0, 0.02),
+                 scale=1.1, enabled=False)
+win_best = Text(text='', parent=camera.ui, origin=(0, 0), position=(0, -0.06),
+                scale=1.0, color=color.rgba(1, 1, 1, 0.8), enabled=False)
+win_prompt = Text(text='Press R to play again', parent=camera.ui, origin=(0, 0),
+                  position=(0, -0.16), scale=1.0, color=color.yellow, enabled=False)
+
+# HUD shown during play, hidden behind the win overlay
+GAMEPLAY_HUD = (instructions, hint_text, credit_text, status_text,
+                room_text, timer_text)
 
 
 def nearest_hiding_spot():
@@ -600,25 +710,50 @@ def input(key):
         if spot.searched:
             message.text = 'Already checked that.'
             return
+        global searches
+        searches += 1
         spot.searched = True
         spot.color = color.rgb32(120, 120, 120)
         if spot.has_cat:
-            # the cat hides *inside* the furniture, so pop it out toward the
-            # player on reveal — otherwise you'd never actually see it
-            away = Vec3(player.x - spot.x, 0, player.z - spot.z)
-            if away.length() < 0.01:
-                away = Vec3(0, 0, 1)
-            away = away.normalized() * (getattr(spot, 'footprint', 1.0) / 2 + 0.5)
-            cat.position = (spot.x + away.x, 0.02, spot.z + away.z)
-            cat.look_at(Vec3(player.x, 0.02, player.z))
-            cat.enabled = True
-            message.text = 'You found your cat!'
-            message.color = color.lime
-            game_over = True
-            hint_text.text = ''
+            win(spot)
         else:
             message.text = 'Nothing here...'
             message.color = color.yellow
+
+
+def win(spot):
+    global game_over, finish_time, best_time
+    # the cat hides *inside* the furniture, so pop it out toward the player on
+    # reveal - otherwise you'd never actually see it
+    away = Vec3(player.x - spot.x, 0, player.z - spot.z)
+    if away.length() < 0.01:
+        away = Vec3(0, 0, 1)
+    away = away.normalized() * (getattr(spot, 'footprint', 1.0) / 2 + 0.5)
+    cat.position = (spot.x + away.x, 0.02, spot.z + away.z)
+    cat.look_at(Vec3(player.x, 0.02, player.z))
+    cat.enabled = True
+    if tell:
+        tell.enabled = False
+    game_over = True
+    hint_text.text = ''
+    message.text = ''
+
+    finish_time = time.time() - start_time
+    is_record = best_time is None or finish_time < best_time
+    if is_record:
+        best_time = finish_time
+        save_best(best_time)
+
+    win_title.text = 'Found your cat!'
+    win_stats.text = (f'{fmt_time(finish_time)}  in  {searches} '
+                      f'search{"" if searches == 1 else "es"}')
+    win_best.text = ('New best time!' if is_record
+                     else f'Best: {fmt_time(best_time)}')
+    win_best.color = color.lime if is_record else color.rgba(1, 1, 1, 0.8)
+    for w in GAMEPLAY_HUD:
+        w.enabled = False
+    for w in (win_panel, win_title, win_stats, win_best, win_prompt):
+        w.enabled = True
 
 
 def show_pose(pose):
@@ -631,7 +766,11 @@ def show_pose(pose):
 
 def update():
     if not game_over:
+        global cam_pitch
         camera_pivot.rotation_y += mouse.velocity[0] * 40
+        # mouse up = look up: raising the mouse lowers the camera's elevation
+        cam_pitch = clamp(cam_pitch - mouse.velocity[1] * 40,
+                          CAM_PITCH_MIN, CAM_PITCH_MAX)
         move_dir = Vec3(held_keys['d'] - held_keys['a'], 0, held_keys['w'] - held_keys['s'])
         travelled = 0.0
         if move_dir.length() > 0:
@@ -674,6 +813,11 @@ def update():
         if room_text.text != label:
             room_text.text = label
 
+        elapsed = fmt_time(time.time() - start_time)
+        readout = f'{elapsed}   searched: {searches}'
+        if timer_text.text != readout:
+            timer_text.text = readout
+
         if cat:
             dist = ((cat.x - player.x) ** 2 + (cat.z - player.z) ** 2) ** 0.5
             if dist < 4:
@@ -686,9 +830,40 @@ def update():
                 new_hint = 'no sign of the cat (cold)'
             if hint_text.text != new_hint:
                 hint_text.text = new_hint
+            update_meow(dist)
+            # reveal the peek only when you're right beside the correct piece
+            if tell:
+                tell.enabled = dist < TELL_RANGE
     else:
         hint_text.text = 'Press R to search a new house'
 
 
+def update_meow(dist):
+    """Play a periodic meow, panned toward the cat and louder as you approach."""
+    global next_meow
+    if time.time() < next_meow:
+        return
+
+    # closer -> louder, with a gentle falloff, and silent past MEOW_MAX_DIST
+    nearness = clamp(1 - dist / MEOW_MAX_DIST, 0, 1)
+    volume = 0.15 + 0.85 * nearness ** 1.5
+
+    # pan by where the cat sits relative to the way the camera faces:
+    # +balance = to your right, -balance = to your left
+    to_cat = math.atan2(cat.x - player.x, cat.z - player.z)
+    facing = math.radians(camera_pivot.rotation_y)
+    rel = math.atan2(math.sin(to_cat - facing), math.cos(to_cat - facing))
+    balance = clamp(math.sin(rel) * 0.5, -0.5, 0.5)
+
+    m = Audio(random.choice(MEOW_FILES), autoplay=False, auto_destroy=True)
+    m.volume = volume
+    m.balance = balance
+    m.play()
+
+    # call again sooner the closer you are: ~1.2s near, ~5s far
+    next_meow = time.time() + 1.2 + 4.0 * (1 - nearness)
+
+
+best_time = load_best()
 build_house()
 app.run()

@@ -12,3 +12,15 @@ dbg_*.png
 assets_raw/
 *.bam
 *.blend1
+
+# pyinstaller build output (the exe ships as a GitHub Release asset, not in git)
+dist/
+build_pyi/
+*.spec
+
+# tell/cam/win test captures
+tell.png
+cam_*.png
+win.png
+r_*.png
+facing.png
