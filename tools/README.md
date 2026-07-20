@@ -21,7 +21,9 @@ pipeline mangles these rigs — the mesh renders as exploded triangles under bot
 
 This works around it by evaluating the deformed mesh at N frames of an action
 and exporting each frame as a plain static mesh, which the game flipbooks at
-runtime. It writes `idle.glb`, `walk_0..N.glb` and `run_0..N.glb`.
+runtime. It writes `idle.glb`, `walk_0..N.glb`, `run_0..N.glb`, and
+`celebrate.glb` (a single frame from the jump action, arms thrown up - shown
+during the "found the cat" reveal).
 
 ```bash
 # defaults to 12 walk frames and 12 run frames

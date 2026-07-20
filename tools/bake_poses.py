@@ -3,6 +3,12 @@
 Panda3D's skinning pipeline mangles these rigs, so instead of shipping the
 armature we evaluate the deformed mesh at N frames of an action and export
 each as a plain static mesh. The game then flipbooks them.
+
+IMPORTANT: after running this, re-run tools/gamma_fix_glb.py on the output
+directory. This script always writes fresh (uncorrected) glTF material
+colors, so any previously gamma-fixed poses in that directory lose the fix
+the moment they're regenerated - gamma_fix_glb.py is idempotent per-file, so
+it's safe to just run it on the whole folder every time.
 """
 import bpy
 import sys
@@ -98,5 +104,12 @@ if act:
 
 bake_cycle('walk', 'walk', WALK_FRAMES)
 bake_cycle('run', 'run', RUN_FRAMES)
+
+# celebrate: a single frame from the jump action, taken partway up - arms
+# thrown overhead mid-air, used for the "found the cat" reunion moment
+act = set_action('jump')
+if act:
+    start, end = act.frame_range
+    bake_frame(int(round(start + (end - start) * 0.3)), 'celebrate')
 
 print('DONE')

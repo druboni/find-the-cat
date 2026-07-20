@@ -25,8 +25,9 @@ Built in Python with the [Ursina](https://www.ursinaengine.org/) engine.
   hiding and louder as you get closer, so you can home in by ear. There's still a
   warmer/colder readout as a backup.
 - **Completely hidden until found.** The cat stays invisible the entire round —
-  no peeking, no visual tell. Search the right piece and it pops out with a
-  bouncy scale-up and a little hop, plus a purr.
+  no peeking, no visual tell. Search the right piece and it leaps out in an arc
+  toward you, growing in with a bouncy scale-up as it flies, while your
+  character throws their arms up and a purr plays.
 - **Timed, with a best score.** A clock and search counter run each round; finding
   the cat shows your time and how many pieces you checked, and your fastest find is
   saved between sessions.
@@ -157,18 +158,30 @@ planted at any speed, and makes the walk/run switch seamless.
   textures silently failed). The fix rebuilds `texture_importer.folders`
   immediately after overriding `asset_folder`.
 
-**The cat's reveal animation** originally chained two `animate_y()` calls — an
-up-hop, then a second call scheduled with `delay=...` for the down-bounce.
-Under normal play this looked fine, but stress-testing it back-to-back with
-screenshot capture (I/O-heavy, so it stalls frames) showed the second call
-would sometimes take anywhere from ~0.6s to 2+ seconds to settle, and
-occasionally appear to never fire at all within a test's observation window.
-`Entity.animate()` handles a `delay` by deferring the *entire call* through
-`invoke()`, so a slow or skipped frame around that boundary can leave the hop
-parked mid-air. The fix uses a single `animate_y()` call with a **boomerang
-curve** (`curve.out_quad_boomerang`) instead — up and back within one call, no
-second scheduled call to land badly. Confirmed reliable across repeated runs
-under the same I/O-heavy conditions that broke the two-call version.
+**The cat's reveal** went through two designs. The first chained two
+`animate_y()` calls — an up-hop, then a second call scheduled with `delay=...`
+for the down-bounce. Under normal play this looked fine, but stress-testing it
+back-to-back with screenshot capture (I/O-heavy, so it stalls frames) showed
+the second call would sometimes take anywhere from ~0.6s to 2+ seconds to
+settle, occasionally appearing to never fire at all within a test's
+observation window. `Entity.animate()` handles a `delay` by deferring the
+*entire call* through `invoke()`, so a slow or skipped frame around that
+boundary can leave the hop parked mid-air.
+
+The current version doesn't use `Entity.animate()` for position at all. The
+cat now leaps in an arc from its hiding spot to the player — advanced by hand
+in `update()` every frame (`jump_t`, `jump_from`, `jump_to`; horizontal motion
+eased with `curve.out_quad`, height following a `sin(t·π)` arc on top),
+avoiding the whole class of bug above since there's no second call to schedule
+badly. The scale-up pop stays on a single `animate_scale()` call, which was
+never the problem — only *chained, delayed* calls were.
+
+The player's pose switches to a one-off frame baked from the "jump" action
+(arms thrown up) for the reveal. Landing position is tuned by eye against the
+game's own follow camera, not a bone attachment (the baked poses have no
+skeleton to attach to) — `jump_to`'s height and forward offset in `win()` are
+the two numbers to nudge if a different character pose changes where the
+hands actually are.
 
 ## Credits and licensing
 

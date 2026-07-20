@@ -120,7 +120,7 @@
       </div>
       <div class="card">
         <h3>Hidden until found</h3>
-        <p>The cat stays completely invisible all round — no peeking. Find the right piece and it pops out with a bouncy hop and a purr.</p>
+        <p>The cat stays completely invisible all round — no peeking. Find the right piece and it leaps toward you in an arc as your character throws their arms up, plus a purr.</p>
       </div>
       <div class="card">
         <h3>Timed, with a best score</h3>
@@ -238,15 +238,23 @@ venv\Scripts\python.exe main.py</code></pre>
       flat wall textures silently failed). Fixed by rebuilding that list right
       after the override.
       <br><br>
-      <strong>The cat's reveal animation would occasionally freeze mid-air.</strong>
-      It originally chained two <code>animate_y()</code> calls — a hop up, then a
-      second call scheduled with <code>delay=...</code> for the bounce down.
-      Stress-testing it back-to-back with screenshot capture (I/O-heavy, so it
-      stalls frames) showed the delayed call could take anywhere from ~0.6s to
-      2+ seconds to settle, occasionally never firing within a test's observation
-      window at all. The fix uses one <code>animate_y()</code> call with a
-      <strong>boomerang curve</strong> — up and back within a single call, so
-      there's no second scheduled call left to land badly.
+      <strong>The cat's reveal went through two designs.</strong> The first
+      chained two <code>animate_y()</code> calls — a hop up, then a second call
+      scheduled with <code>delay=...</code> for the bounce down. Stress-testing
+      it back-to-back with screenshot capture (I/O-heavy, so it stalls frames)
+      showed the delayed call could take anywhere from ~0.6s to 2+ seconds to
+      settle, occasionally never firing within a test's observation window at
+      all — <code>Entity.animate()</code> defers a delayed call's entire body
+      through <code>invoke()</code>, so a stalled frame near that boundary
+      could leave the hop parked mid-air.
+      <br><br>
+      The current version leaps the cat in an actual arc from its hiding spot
+      to the player instead, advanced by hand every frame in
+      <code>update()</code> rather than through <code>Entity.animate()</code>
+      at all — no second call left to schedule badly. The player's pose
+      switches to a one-off "arms up" frame baked from the jump action for the
+      moment, and the landing spot is tuned by eye against the game's own
+      camera, since the baked poses have no skeleton to attach the cat to.
     </div>
   </div>
 </section>

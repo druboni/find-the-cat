@@ -8,7 +8,7 @@ from pathlib import Path
 from ursina import (
     Ursina, Entity, Text, Sky, DirectionalLight, AmbientLight, Audio,
     color, held_keys, mouse, time, destroy, camera, window, Vec3,
-    raycast, scene, clamp, application, Button, Slider, curve
+    raycast, scene, clamp, application, Button, Slider, curve, lerp
 )
 from ursina.collider import BoxCollider
 from panda3d.core import TransparencyAttrib
@@ -647,9 +647,20 @@ walk_poses = [make_pose(f'{PLAYER_POSE_DIR}/walk_{i}.glb', PLAYER_SCALE)[0]
               for i in range(WALK_FRAME_COUNT)]
 run_poses = [make_pose(f'{PLAYER_POSE_DIR}/run_{i}.glb', PLAYER_SCALE)[0]
              for i in range(RUN_FRAME_COUNT)]
+celebrate_pose, _ = make_pose(f'{PLAYER_POSE_DIR}/celebrate.glb', PLAYER_SCALE)
 idle_pose.enabled = True
 visible_pose = idle_pose
 gait_phase = 0.0   # 0..1 position within the current cycle
+
+# the cat's leap into the player's arms on find - advanced per-frame in
+# update() rather than via Entity.animate(), which proved unreliable for
+# anything needing precise multi-stage control (see win()'s comment)
+JUMP_DURATION = 0.55
+JUMP_ARC_HEIGHT = 1.1
+jump_active = False
+jump_t = 0.0
+jump_from = Vec3(0, 0, 0)
+jump_to = Vec3(0, 0, 0)
 
 CAM_DIST = 4.5
 CAM_MIN_DIST = 1.0
@@ -898,7 +909,7 @@ def input(key):
 
 
 def win(spot):
-    global game_over, finish_time, best_time
+    global game_over, finish_time, best_time, jump_active, jump_t, jump_from, jump_to
     # the cat hides *inside* the furniture, so pop it out toward the player on
     # reveal - otherwise you'd never actually see it
     away = Vec3(player.x - spot.x, 0, player.z - spot.z)
@@ -906,18 +917,27 @@ def win(spot):
         away = Vec3(0, 0, 1)
     away = away.normalized() * (getattr(spot, 'footprint', 1.0) / 2 + 0.5)
     reveal_y = 0.02
-    cat.position = (spot.x + away.x, reveal_y, spot.z + away.z)
+    start_pos = Vec3(spot.x + away.x, reveal_y, spot.z + away.z)
+    cat.position = start_pos
     cat.look_at(Vec3(player.x, reveal_y, player.z))
     cat.scale = 0
     cat.enabled = True
 
-    # cute reveal: an elastic scale-up "pop" plus a startled hop. Both use a
-    # single animate() call with a boomerang curve (up-and-back within one
-    # call) rather than two chained calls - a second animate() scheduled via
-    # delay=... proved unreliable, landing anywhere from ~0.6s to 2+s to
-    # settle depending on frame timing, occasionally appearing stuck entirely.
-    cat.animate_scale(CAT_SCALE, duration=0.6, curve=curve.out_elastic)
-    cat.animate_y(reveal_y + 0.35, duration=0.5, curve=curve.out_quad_boomerang)
+    # leap into the player's arms: land just in front of them at chest height
+    to_player = Vec3(player.x - start_pos.x, 0, player.z - start_pos.z)
+    if to_player.length() < 0.01:
+        to_player = Vec3(0, 0, 1)
+    to_player = to_player.normalized()
+    jump_from = start_pos
+    jump_to = Vec3(player.x - to_player.x * 0.65, 0.95, player.z - to_player.z * 0.65)
+    jump_t = 0.0
+    jump_active = True
+
+    # the scale-up pop stays on Entity.animate() (a single call, proven
+    # reliable); the leap itself is driven per-frame in update() instead of
+    # animate_position(), for the same reason - see the note by JUMP_DURATION.
+    cat.animate_scale(CAT_SCALE, duration=JUMP_DURATION, curve=curve.out_elastic)
+    show_pose(celebrate_pose)   # the owner throws their arms up as the cat leaps in
     Audio('assets/audio/purr_found', autoplay=True, auto_destroy=True)
 
     game_over = True
@@ -969,6 +989,23 @@ def update():
     if game_state != 'playing':
         menu_backdrop_camera()
         return
+
+    global jump_active, jump_t
+    if jump_active:
+        jump_t += time.dt / JUMP_DURATION
+        if jump_t >= 1.0:
+            cat.position = jump_to
+            jump_active = False
+        else:
+            t = curve.out_quad(jump_t)   # decelerate into the landing
+            arc = math.sin(jump_t * math.pi) * JUMP_ARC_HEIGHT
+            cat.position = (
+                lerp(jump_from.x, jump_to.x, t),
+                lerp(jump_from.y, jump_to.y, t) + arc,
+                lerp(jump_from.z, jump_to.z, t),
+            )
+            cat.look_at(Vec3(player.x, cat.y, player.z))
+
     if not game_over:
         global cam_pitch
         # cap per-frame look deltas: refocusing the window or re-locking the
