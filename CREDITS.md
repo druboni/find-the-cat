@@ -23,6 +23,9 @@ These are CC0 and carry no obligations; they are listed for provenance only.
   `painted_plaster_wall`, `interior_tiles`. CC0.
 - **Cat meow sounds** — [BigSoundBank](https://bigsoundbank.com/) by Joseph
   Sardin ("Little meow of a cat" #1 and #9). CC0 / public-domain equivalent.
+- **"Found" purr sound** — [Cat Purr](https://bigsoundbank.com/detail-0436-cat-purr.html)
+  by Joseph Sardin, BigSoundBank. CC0. Converted from the source MP3 to WAV with
+  [PyAV](https://pyav.org/) (Ursina/Panda3D only load `.ogg`/`.wav`).
 
 ## Asset pipeline notes
 

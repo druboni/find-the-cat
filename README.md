@@ -24,8 +24,9 @@ Built in Python with the [Ursina](https://www.ursinaengine.org/) engine.
 - **Hear the cat.** It meows on its own, panned left/right toward wherever it's
   hiding and louder as you get closer, so you can home in by ear. There's still a
   warmer/colder readout as a backup.
-- **A tell when you're close.** Get right up to the correct piece and the cat's
-  tail pokes out from behind it — so close-range search isn't blind guessing.
+- **Completely hidden until found.** The cat stays invisible the entire round —
+  no peeking, no visual tell. Search the right piece and it pops out with a
+  bouncy scale-up and a little hop, plus a purr.
 - **Timed, with a best score.** A clock and search counter run each round; finding
   the cat shows your time and how many pieces you checked, and your fastest find is
   saved between sessions.
@@ -155,6 +156,19 @@ planted at any speed, and makes the walk/run switch seamless.
   different, lazy path, which is why furniture rendered fine while flat wall
   textures silently failed). The fix rebuilds `texture_importer.folders`
   immediately after overriding `asset_folder`.
+
+**The cat's reveal animation** originally chained two `animate_y()` calls — an
+up-hop, then a second call scheduled with `delay=...` for the down-bounce.
+Under normal play this looked fine, but stress-testing it back-to-back with
+screenshot capture (I/O-heavy, so it stalls frames) showed the second call
+would sometimes take anywhere from ~0.6s to 2+ seconds to settle, and
+occasionally appear to never fire at all within a test's observation window.
+`Entity.animate()` handles a `delay` by deferring the *entire call* through
+`invoke()`, so a slow or skipped frame around that boundary can leave the hop
+parked mid-air. The fix uses a single `animate_y()` call with a **boomerang
+curve** (`curve.out_quad_boomerang`) instead — up and back within one call, no
+second scheduled call to land badly. Confirmed reliable across repeated runs
+under the same I/O-heavy conditions that broke the two-call version.
 
 ## Credits and licensing
 

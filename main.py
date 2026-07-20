@@ -8,7 +8,7 @@ from pathlib import Path
 from ursina import (
     Ursina, Entity, Text, Sky, DirectionalLight, AmbientLight, Audio,
     color, held_keys, mouse, time, destroy, camera, window, Vec3,
-    raycast, scene, clamp, application, Button, Slider
+    raycast, scene, clamp, application, Button, Slider, curve
 )
 from ursina.collider import BoxCollider
 from panda3d.core import TransparencyAttrib
@@ -127,11 +127,9 @@ house_entities = []
 furniture = []
 room_props = []            # (x, z, radius) of every placed prop, for spawn checks
 current_room_types = {}    # (col, row) -> room type name
-cat = None
-tell = None               # the "peeking" cat shown near the correct furniture
+cat = None                # stays hidden until found - see win()
 game_over = False
 next_meow = 0.0            # wall-clock time of the cat's next meow
-TELL_RANGE = 3.2          # how close before the peek shows
 
 game_state = 'menu'       # 'menu' | 'options' | 'playing'
 ceiling_entity = None     # hidden in the menu so the orbit camera sees inside
@@ -559,29 +557,12 @@ def build_house():
 
     hiding_spot = random.choice(furniture)
     hiding_spot.has_cat = True
+    # completely hidden until found - win() reveals it with a pop animation.
     # unlit keeps the cat's black-and-white markings crisp instead of
     # washing them out to grey under the room lighting
-    cat = Entity(model=CAT_MODEL, scale=CAT_SCALE,
-                 position=(hiding_spot.x, 0.02, hiding_spot.z),
-                 rotation_y=random.uniform(0, 360),
-                 enabled=False, unlit=True)
+    cat = Entity(model=CAT_MODEL, scale=0, position=(hiding_spot.x, 0.02, hiding_spot.z),
+                 rotation_y=random.uniform(0, 360), enabled=False, unlit=True)
     house_entities.append(cat)
-
-    # subtle "tell": a small cat tucked against the side edge of the correct
-    # piece so only a bit pokes out, shown only when you're right next to it
-    global tell
-    rot = math.radians(hiding_spot.rotation_y)
-    side = Vec3(-math.cos(rot), 0, math.sin(rot))   # along the wall
-    front = Vec3(-math.sin(rot), 0, -math.cos(rot))  # into the room
-    reach = getattr(hiding_spot, 'footprint', 1.0) * 0.5
-    sign = random.choice((-1, 1))
-    tx = hiding_spot.x + side.x * reach * sign + front.x * 0.15
-    tz = hiding_spot.z + side.z * reach * sign + front.z * 0.15
-    tell = Entity(model=CAT_MODEL, scale=CAT_SCALE * 0.75,
-                  position=(tx, 0.02, tz),
-                  rotation_y=hiding_spot.rotation_y + 90 * sign,
-                  enabled=False, unlit=True)
-    house_entities.append(tell)
 
     global next_meow
     next_meow = time.time() + random.uniform(1.5, 3.0)
@@ -924,11 +905,21 @@ def win(spot):
     if away.length() < 0.01:
         away = Vec3(0, 0, 1)
     away = away.normalized() * (getattr(spot, 'footprint', 1.0) / 2 + 0.5)
-    cat.position = (spot.x + away.x, 0.02, spot.z + away.z)
-    cat.look_at(Vec3(player.x, 0.02, player.z))
+    reveal_y = 0.02
+    cat.position = (spot.x + away.x, reveal_y, spot.z + away.z)
+    cat.look_at(Vec3(player.x, reveal_y, player.z))
+    cat.scale = 0
     cat.enabled = True
-    if tell:
-        tell.enabled = False
+
+    # cute reveal: an elastic scale-up "pop" plus a startled hop. Both use a
+    # single animate() call with a boomerang curve (up-and-back within one
+    # call) rather than two chained calls - a second animate() scheduled via
+    # delay=... proved unreliable, landing anywhere from ~0.6s to 2+s to
+    # settle depending on frame timing, occasionally appearing stuck entirely.
+    cat.animate_scale(CAT_SCALE, duration=0.6, curve=curve.out_elastic)
+    cat.animate_y(reveal_y + 0.35, duration=0.5, curve=curve.out_quad_boomerang)
+    Audio('assets/audio/purr_found', autoplay=True, auto_destroy=True)
+
     game_over = True
     hint_text.text = ''
     message.text = ''
@@ -1051,9 +1042,6 @@ def update():
             if hint_text.text != new_hint:
                 hint_text.text = new_hint
             update_meow(dist)
-            # reveal the peek only when you're right beside the correct piece
-            if tell:
-                tell.enabled = dist < TELL_RANGE
     else:
         hint_text.text = 'Press R to search a new house'
 

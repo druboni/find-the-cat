@@ -119,8 +119,8 @@
         <p>It meows on its own, panned toward its hiding spot and louder as you close in, so you can track it by ear.</p>
       </div>
       <div class="card">
-        <h3>A tell when you're close</h3>
-        <p>Get right up to the correct piece and the cat's tail pokes out from behind it. No more blind guessing.</p>
+        <h3>Hidden until found</h3>
+        <p>The cat stays completely invisible all round — no peeking. Find the right piece and it pops out with a bouncy hop and a purr.</p>
       </div>
       <div class="card">
         <h3>Timed, with a best score</h3>
@@ -213,6 +213,40 @@ venv\Scripts\python.exe main.py</code></pre>
       <br><br>
       The furniture pack had its own hurdle — it ships as FBX, which Panda3D can't
       load at all, so all 126 models were batch-converted to glTF with headless Blender.
+    </div>
+
+    <p class="lede" style="margin-top:32px">
+      Two more bugs, both specific to how this renders — and one animation bug
+      that only showed up under stress testing.
+    </p>
+    <div class="note">
+      <strong>The character looked near-black.</strong> Blender exports material
+      colors in linear space, correct for a PBR renderer that gamma-corrects at
+      display time. Ursina, without <code>simplepbr</code>, uses Panda3D's
+      fixed-function pipeline instead, which displays those values raw — a
+      mid-tone shirt color at linear 0.116 showed as near-black.
+      <code>tools/gamma_fix_glb.py</code> bakes the sRGB encode into the baked
+      pose files themselves.
+      <br><br>
+      <strong>Walls had no texture — but only in the packaged exe.</strong> A
+      PyInstaller onefile exe unpacks to a temp folder at launch, so
+      <code>main.py</code> redirects Ursina's asset loader there. But Ursina's
+      <code>texture_importer</code> module builds its own search-path list once,
+      at import time, before that redirect ever runs — and that stale list is
+      what the <code>texture=</code> kwarg actually searches (model loading takes
+      a different, lazy path, which is why furniture always rendered fine while
+      flat wall textures silently failed). Fixed by rebuilding that list right
+      after the override.
+      <br><br>
+      <strong>The cat's reveal animation would occasionally freeze mid-air.</strong>
+      It originally chained two <code>animate_y()</code> calls — a hop up, then a
+      second call scheduled with <code>delay=...</code> for the bounce down.
+      Stress-testing it back-to-back with screenshot capture (I/O-heavy, so it
+      stalls frames) showed the delayed call could take anywhere from ~0.6s to
+      2+ seconds to settle, occasionally never firing within a test's observation
+      window at all. The fix uses one <code>animate_y()</code> call with a
+      <strong>boomerang curve</strong> — up and back within a single call, so
+      there's no second scheduled call left to land badly.
     </div>
   </div>
 </section>
